@@ -1,0 +1,13 @@
+services:
+  toy-cabinet:
+    build: .
+    container_name: toy-cabinet
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      TOY_DATA_DIR: /app/data
+      TOY_IMAGE_DIR: /app/data/images
+      TOY_THUMB_DIR: /app/data/thumbs
+    restart: unless-stopped

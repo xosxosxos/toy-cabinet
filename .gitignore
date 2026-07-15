@@ -1,0 +1,35 @@
+# Runtime data and private collection assets
+data/
+*.sqlite
+*.sqlite3
+*.db
+
+# Runtime output
+*.log
+server.out.log
+server.err.log
+
+# Python cache and environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Frontend dependencies and caches
+node_modules/
+.vite/
+.cache/
+
+# Local configuration and editor files
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Temporary and debug artifacts
+debug-tools/
+*.tmp
+*.bak

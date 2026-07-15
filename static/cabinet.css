@@ -1,0 +1,54 @@
+/* Cabinet canonical layout. Covers first, no nested cards. */
+#cabinet .screen-title { margin-bottom: 12px; }
+#cabinet .cabinet-toolbar { position: sticky; top: 66px; z-index: 22; gap: 10px; margin-bottom: 16px; padding: 10px 12px; border: 1px solid rgb(105 129 170 / 14%); border-radius: 12px; background: rgb(251 253 255 / 94%); box-shadow: 0 6px 14px rgb(41 61 96 / 8%); backdrop-filter: blur(16px); }
+#cabinet .cabinet-wall { position: relative; padding: 10px 0 22px; overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+#cabinet .cabinet-wall::before,
+#cabinet .cabinet-wall::after { display: none; }
+#cabinet .toy-grid { position: relative; display: grid; align-items: start; gap: 28px 18px; padding: 8px 0 24px; border: 0; border-radius: 0; background: transparent; box-shadow: none; transition: none; }
+#cabinet .toy-grid.density-large { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#cabinet .toy-grid.density-medium { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#cabinet .toy-grid.density-small { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 22px 12px; }
+#cabinet .toy-card { position: relative; isolation: isolate; display: grid; grid-template-rows: auto auto; gap: 10px; min-width: 0; padding: 0; overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; opacity: 1; filter: none; transform: none; transition: opacity 220ms ease, filter 220ms ease; }
+#cabinet .toy-card::before,
+#cabinet .toy-card::after { display: none; }
+#cabinet .toy-grid.is-focusing .toy-card:not(.is-focused) { opacity: .82; filter: saturate(.9); }
+#cabinet .toy-card:hover,
+#cabinet .toy-card:focus-visible { background: transparent; box-shadow: none; transform: none; }
+#cabinet .toy-card .cover { position: relative; width: 100%; aspect-ratio: 4 / 5; min-height: 0; padding: 0; overflow: hidden; border: 1px solid rgb(86 111 153 / 14%); border-radius: 8px; background: #f1f5fb; box-shadow: 0 5px 10px rgb(39 57 90 / 10%); transform: none; transition: border-color 220ms ease, box-shadow 220ms ease, transform 260ms cubic-bezier(.2,.75,.2,1); }
+#cabinet .toy-card .cover::before,
+#cabinet .toy-card .cover::after { display: none; }
+#cabinet .toy-card .cover img { position: static; display: block; width: 100%; height: 100%; max-width: none; max-height: none; padding: 0; object-fit: contain; object-position: center; border: 0; border-radius: 0; filter: none; transform: none; transition: filter 220ms ease; }
+#cabinet .toy-card.is-focused .cover,
+#cabinet .toy-card:hover .cover,
+#cabinet .toy-card:focus-visible .cover { border-color: rgb(53 107 255 / 34%); box-shadow: 0 8px 14px rgb(35 53 87 / 14%); transform: translateY(-4px); }
+#cabinet .toy-card.is-focused .cover img,
+#cabinet .toy-card:hover .cover img,
+#cabinet .toy-card:focus-visible .cover img { filter: saturate(1.04) contrast(1.01); transform: none; }
+#cabinet .fallback { height: 100%; border-radius: 8px; }
+#cabinet .toy-body { position: static; display: grid; gap: 6px; min-height: 80px; padding: 0 3px; border: 0; border-radius: 0; background: transparent; box-shadow: none; transform: none; transition: none; }
+#cabinet .toy-body::before,
+#cabinet .toy-body::after { display: none; }
+#cabinet .toy-tags { position: static; inset: auto; z-index: auto; display: flex; align-items: center; gap: 6px; min-height: 20px; margin: 0; padding: 0; overflow: hidden; transform: none; }
+#cabinet .toy-tags > * { position: static; transform: none; }
+#cabinet .toy-body h3 { min-height: 2.35em; margin: 0; overflow: hidden; color: #17233a; font-size: .9rem; font-weight: 760; line-height: 1.2; letter-spacing: -.02em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+#cabinet .toy-meta { position: static; display: flex; justify-content: space-between; margin-top: auto; padding-top: 6px; border-top: 1px solid rgb(94 119 160 / 13%); font-size: .75rem; }
+#cabinet .toy-meta strong { color: #c96b24; }
+#cabinet .card-actions { position: absolute; top: 8px; right: 8px; z-index: 4; display: flex; gap: 4px; padding: 4px; border: 0; border-radius: 8px; background: rgb(248 251 255 / 88%); box-shadow: 0 3px 7px rgb(34 51 82 / 12%); opacity: 0; transform: translateY(-3px); transition: opacity 160ms ease, transform 160ms ease; backdrop-filter: blur(10px); }
+#cabinet .toy-card:hover .card-actions,
+#cabinet .toy-card:focus-visible .card-actions { opacity: 1; transform: none; }
+#cabinet .density-large .toy-card.feature-card { grid-column: span 2; }
+#cabinet .density-large .toy-card.feature-card .cover { aspect-ratio: 16 / 10; }
+#cabinet .density-large .toy-card.feature-card .toy-body { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+#cabinet .density-large .toy-card.feature-card .toy-tags { grid-column: 1 / -1; }
+#cabinet .density-large .toy-card.feature-card h3 { min-height: 0; font-size: 1.15rem; }
+#cabinet .density-small .toy-card { gap: 7px; }
+#cabinet .density-small .toy-card .cover { aspect-ratio: 1 / 1.16; border-radius: 6px; }
+#cabinet .density-small .toy-body { min-height: 62px; }
+#cabinet .density-small .toy-tags { display: none; }
+#cabinet .density-small .toy-body h3 { font-size: .77rem; }
+#cabinet .density-small .toy-meta { font-size: .68rem; }
+#cabinet .pager { margin-top: 6px; }
+@media (max-width: 1320px) { #cabinet .toy-grid.density-large { grid-template-columns: repeat(3, minmax(0, 1fr)); } #cabinet .toy-grid.density-medium { grid-template-columns: repeat(4, minmax(0, 1fr)); } #cabinet .toy-grid.density-small { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 980px) { #cabinet .cabinet-toolbar { position: static; } #cabinet .toy-grid.density-large { grid-template-columns: repeat(2, minmax(0, 1fr)); } #cabinet .toy-grid.density-medium { grid-template-columns: repeat(3, minmax(0, 1fr)); } #cabinet .toy-grid.density-small { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 620px) { #cabinet .toy-grid { gap: 20px 10px; } #cabinet .toy-grid.density-large, #cabinet .toy-grid.density-medium { grid-template-columns: repeat(2, minmax(0, 1fr)); } #cabinet .toy-grid.density-small { grid-template-columns: repeat(3, minmax(0, 1fr)); } #cabinet .density-large .toy-card.feature-card { grid-column: 1 / -1; } #cabinet .toy-grid.is-focusing .toy-card:not(.is-focused) { opacity: 1; filter: none; } }
+@media (prefers-reduced-motion: reduce) { #cabinet .toy-card, #cabinet .toy-card .cover, #cabinet .toy-card .cover img { transition: none !important; } }

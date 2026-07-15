@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="NAS 私有模型展示柜，管理封面图库、机库流程和说明书资料。">
+  <title>模型展示柜 | NAS Collection</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20260713-v1-polish-17">
+  <link rel="stylesheet" href="/static/redesign.css?v=20260711-adaptive-curator-1">
+  <link rel="stylesheet" href="/static/dashboard.css?v=20260713-cosmic-portal-13">
+  <link rel="stylesheet" href="/static/dist/stellar-scene.css?v=20260713-v1-polish-17">
+  <link rel="stylesheet" href="/static/cabinet.css?v=20260711-canonical-fix-1">
+  <link rel="stylesheet" href="/static/kanban.css?v=20260710-exhibit-motion-2">
+  <link rel="stylesheet" href="/static/cosmic.css?v=20260714-modal-controls-27">
+</head>
+<body>
+  <a class="skip-link" href="#mainContent">跳到主要内容</a>
+  <div class="cosmic-media-layer" id="cosmicMediaLayer" aria-hidden="true">
+    <div class="cosmic-media-buffer is-active" data-cosmic-buffer="0"></div>
+    <div class="cosmic-media-buffer" data-cosmic-buffer="1"></div>
+  </div>
+  <div id="cosmicBackdropRoot" class="cosmic-backdrop-root" aria-hidden="true"></div>
+  <div class="showroom-light"></div>
+  <div class="boot-state" id="bootState" role="status" aria-live="polite">
+    <div class="boot-stage" aria-hidden="true"><span></span></div>
+    <div>
+      <strong id="bootTitle">正在打开收藏展厅</strong>
+      <p id="bootMessage">同步藏品、封面和机库状态...</p>
+      <button type="button" id="bootRetry" class="hidden">重新加载</button>
+    </div>
+  </div>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><img class="ui-icon" src="/static/icons/ui/cube.svg" alt=""></div>
+        <div>
+          <h1>模型展示柜</h1>
+          <p>NAS Collection Console</p>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="主导航">
+        <button class="tab active" data-tab="dashboard"><img class="ui-icon" src="/static/icons/ui/gauge.svg" alt=""><span>总览</span></button>
+        <button class="tab" data-tab="cabinet"><img class="ui-icon" src="/static/icons/ui/squares-four.svg" alt=""><span>展示柜</span></button>
+        <button class="tab" data-tab="kanban"><img class="ui-icon" src="/static/icons/ui/kanban.svg" alt=""><span>机库</span></button>
+        <button class="tab" data-tab="tools"><img class="ui-icon" src="/static/icons/ui/archive.svg" alt=""><span>资料</span></button>
+      </nav>
+
+      <div class="top-actions">
+        <div class="overview-mode-switch" id="overviewModeSwitch" role="group" aria-label="总览模式">
+          <button type="button" class="overview-mode-button active" data-overview-mode="admire" aria-pressed="true">欣赏模式</button>
+          <button type="button" class="overview-mode-button" data-overview-mode="manage" aria-pressed="false">管理模式</button>
+        </div>
+        <button type="button" class="quick-command-button" id="openCommandPalette" aria-label="打开快速检索" title="快速检索（Ctrl+K）">
+          <img class="ui-icon" src="/static/icons/ui/magnifying-glass.svg" alt="">
+          <span>快速检索</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+        <span class="sync-toast" id="syncState" role="status" aria-live="polite">NAS 私有库</span>
+      </div>
+    </header>
+
+    <div class="metric-rail" id="sideMetrics"></div>
+
+    <main class="deck" id="mainContent" tabindex="-1">
+      <header class="page-head">
+        <div>
+          <h2 id="pageTitle">总览</h2>
+          <p id="pageSubtitle"></p>
+        </div>
+      </header>
+
+      <section id="dashboard" class="view active">
+        <section class="admire-overview" id="admireOverview" aria-label="藏品欣赏">
+          <div class="prismatic-gallery">
+            <div id="featuredOrbit" class="featured-orbit featured-filmstrip" aria-label="展示胶片带"></div>
+            <section class="feature-cover exhibit-stage bigscreen-stage" id="featuredCard" aria-labelledby="featuredName">
+              <div class="showcase-rings" aria-hidden="true"></div>
+              <div class="showcase-beam" aria-hidden="true"></div>
+              <div class="feature-image-stack" id="featuredImageStack">
+                <img id="featuredImage" class="feature-image-layer feature-image-current is-feature-active" aria-hidden="false" alt="">
+                <img id="featuredImageNext" class="feature-image-layer feature-image-next" aria-hidden="true" alt="">
+              </div>
+              <div class="exhibit-plinth" aria-hidden="true"></div>
+              <div class="prism-sweep" aria-hidden="true"></div>
+            </section>
+
+            <aside class="exhibit-info" aria-live="polite">
+              <div class="showcase-caption">
+                <span>本次展映</span>
+                <strong id="featuredName">暂无藏品</strong>
+                <small id="featuredMeta"></small>
+              </div>
+              <dl class="featured-facts" id="featuredFacts"></dl>
+              <div class="featured-nav" aria-label="切换展品">
+                <button type="button" id="featuredPrevious" class="featured-arrow console-action console-action-secondary console-action-icon" aria-label="上一个藏品">
+                  <svg class="featured-control-icon featured-control-previous" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>
+                </button>
+                <div>
+                  <span id="featuredPosition">0 / 0</span>
+                  <div id="featuredProgress" class="featured-progress" aria-hidden="true"></div>
+                </div>
+                <button type="button" id="featuredPlayback" class="featured-playback console-action console-action-secondary console-action-toggle" aria-label="暂停自动展映" aria-pressed="false" data-state="pause">
+                  <span class="featured-playback-icon" aria-hidden="true"></span>
+                  <span id="featuredPlaybackLabel">暂停</span>
+                </button>
+                <button type="button" id="featuredNext" class="featured-arrow console-action console-action-secondary console-action-icon" aria-label="下一个藏品">
+                  <svg class="featured-control-icon featured-control-next" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+              </div>
+              <div class="featured-actions">
+                <button type="button" id="featuredOpenDetail" class="featured-primary">打开详情</button>
+                <button type="button" id="featuredFullscreen" class="featured-secondary">全屏展映</button>
+              </div>
+            </aside>
+
+            <div id="featuredDots" class="featured-dots" aria-hidden="true"></div>
+          </div>
+        </section>
+
+        <section class="manage-overview" id="manageOverview" aria-label="收藏管理" hidden>
+          <section class="command-deck manage-command-deck">
+          <div class="overview-side">
+            <div class="deck-copy">
+              <div class="hero-orbit" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <div class="manage-deck-heading">
+                <div>
+                  <h3>收藏控制台</h3>
+                  <p>收藏规模、整理进度与购入节奏</p>
+                </div>
+                <div class="spend-period-controls" aria-label="支出月份">
+                  <button id="monthlySpendPrevious" type="button" aria-label="查看上一个月">‹</button>
+                  <strong id="monthlySpendLabel"></strong>
+                  <button id="monthlySpendNext" type="button" aria-label="查看下一个月">›</button>
+                </div>
+              </div>
+              <div id="dashboardHeroStats" class="hero-stats"></div>
+              <section class="monthly-spend" aria-labelledby="monthlySpendTitle">
+                <div class="monthly-spend-summary">
+                  <span id="monthlySpendTitle">本月支出</span>
+                  <strong id="monthlySpendAmount">¥0</strong>
+                  <small id="monthlySpendMeta">近 12 个月每月支出曲线</small>
+                </div>
+                <div id="monthlySpendChart" class="monthly-spend-chart" role="img" aria-label="最近 12 个月支出曲线"></div>
+                <div id="monthlySpendFacts" class="monthly-spend-facts"></div>
+                <p id="monthlySpendNotice" class="monthly-spend-notice" hidden></p>
+              </section>
+            </div>
+
+            <aside class="health-console">
+              <div class="panel-head">
+                <div>
+                  <h3>收藏状态</h3>
+                </div>
+                <button class="link-button" id="openLogBook" type="button"><img class="ui-icon" src="/static/icons/ui/clock-counter-clockwise.svg" alt="">操作日志</button>
+              </div>
+              <div id="healthList" class="health-list"></div>
+            </aside>
+          </div>
+          </section>
+
+          <section class="dashboard-matrix">
+          <article class="panel focus-panel">
+            <div class="panel-head">
+              <div>
+                <h3>机库节奏</h3>
+              </div>
+               <button class="link-button" data-jump="kanban"><img class="ui-icon" src="/static/icons/ui/kanban.svg" alt="">整理机库</button>
+            </div>
+            <div id="statusBars" class="status-bars"></div>
+          </article>
+
+          <article class="panel focus-panel">
+            <div class="panel-head">
+              <div>
+                <h3>分类分布</h3>
+              </div>
+               <button class="link-button" data-jump="cabinet"><img class="ui-icon" src="/static/icons/ui/sliders-horizontal.svg" alt="">筛选展示柜</button>
+            </div>
+            <div id="categoryBars" class="status-bars"></div>
+          </article>
+
+          <article class="panel recent-panel">
+            <div class="panel-head">
+              <div>
+                <h3>最近入库</h3>
+              </div>
+               <button class="link-button" data-jump="cabinet"><img class="ui-icon" src="/static/icons/ui/squares-four.svg" alt="">查看全部</button>
+            </div>
+            <div id="recentGrid" class="recent-grid"></div>
+          </article>
+
+          <article class="panel platform-panel">
+            <div class="panel-head">
+              <div>
+                <h3>平台统计</h3>
+              </div>
+            </div>
+            <div id="platformStats" class="metric-list"></div>
+          </article>
+          </section>
+        </section>
+      </section>
+
+      <section id="cabinet" class="view">
+        <div class="screen-title">
+          <div>
+            <h3>封面墙与藏品控制台</h3>
+          </div>
+        </div>
+
+        <div class="control-bay cabinet-toolbar">
+          <div class="search-wrap">
+            <img class="ui-icon search-icon" src="/static/icons/ui/magnifying-glass.svg" alt="">
+            <input id="search" type="search" placeholder="搜索名称、平台、分类">
+          </div>
+          <div class="select-row">
+            <select id="categoryFilter"></select>
+            <select id="platformFilter"></select>
+            <select id="sortBy">
+              <option value="dateDesc">最新购入</option>
+              <option value="dateAsc">最早购入</option>
+              <option value="priceDesc">价格从高到低</option>
+              <option value="priceAsc">价格从低到高</option>
+              <option value="nameAsc">名称 A-Z</option>
+            </select>
+          </div>
+          <div class="toolbar-actions">
+            <div class="density-switch" aria-label="展示密度">
+              <button class="density" data-density="large" title="大图展示" aria-label="大图展示"><img class="ui-icon" src="/static/icons/ui/image.svg" alt=""></button>
+              <button class="density active" data-density="medium" title="标准展示" aria-label="标准展示"><img class="ui-icon" src="/static/icons/ui/grid-four.svg" alt=""></button>
+              <button class="density" data-density="small" title="紧凑展示" aria-label="紧凑展示"><img class="ui-icon" src="/static/icons/ui/rows.svg" alt=""></button>
+            </div>
+            <label class="batch-button console-action console-action-secondary"><img class="ui-icon" src="/static/icons/ui/images.svg" alt="">批量封面<input id="batchCoverUpload" type="file" accept="image/*" multiple></label>
+          <button class="create-button console-action console-action-primary" id="openCreateToy"><img class="ui-icon" src="/static/icons/ui/plus.svg" alt="">录入新玩具</button>
+        </div>
+        </div>
+        <div id="cabinetFilterSummary" class="filter-summary" aria-live="polite"></div>
+
+        <div class="cabinet-wall">
+          <div id="toyGrid" class="toy-grid density-medium"></div>
+        </div>
+        <div class="pager">
+          <button id="prevPage">上一页</button>
+          <span id="pageInfo"></span>
+          <button id="nextPage">下一页</button>
+        </div>
+      </section>
+
+      <section id="kanban" class="view">
+        <div class="screen-title">
+          <div>
+            <h3>从入库到完成的装配线</h3>
+          </div>
+        </div>
+        <div class="control-bay kanban-head">
+          <input id="progressSearch" type="search" placeholder="搜索机库中的模型">
+          <div class="kanban-add">
+            <input id="progressName" type="text" placeholder="加入机库">
+            <select id="progressStatus"></select>
+            <button id="addProgress" class="console-action console-action-primary">加入</button>
+          </div>
+          <span id="kanbanSummary">等待同步机库状态</span>
+          <label class="kanban-column-jump" for="kanbanColumnJump">
+            <span>定位阶段</span>
+            <select id="kanbanColumnJump" data-native-select aria-label="定位机库阶段"></select>
+          </label>
+        </div>
+        <div id="kanbanBoard" class="kanban-board"></div>
+        <p id="kanbanLive" class="sr-only" role="status" aria-live="polite"></p>
+      </section>
+
+      <section id="tools" class="view">
+        <div class="screen-title">
+          <div>
+            <h3>说明书抽屉与水贴补件盒</h3>
+          </div>
+        </div>
+
+        <div class="tool-grid">
+          <article class="panel library-panel">
+            <div class="panel-head">
+              <div>
+                <h3>说明书收纳</h3>
+              </div>
+              <span id="manualCount" class="panel-count"></span>
+            </div>
+            <div class="library-actions">
+              <div class="inline-form drawer-form">
+                <input id="manualDrawerName" type="text" placeholder="新增说明书抽屉">
+                <button id="addManualDrawer" class="console-action console-action-secondary">新增抽屉</button>
+              </div>
+              <div class="inline-form manual-form">
+                <select id="manualFolderSelect"></select>
+                <input id="manualName" type="text" placeholder="说明书名称">
+                <button id="addManual" class="console-action console-action-primary">新增说明书</button>
+              </div>
+            </div>
+            <div id="manuals" class="drawer-grid"></div>
+          </article>
+
+          <article class="panel library-panel supply-panel">
+            <div class="panel-head">
+              <div>
+                <h3>水贴 / 补件</h3>
+              </div>
+              <span id="supplyCount" class="panel-count"></span>
+            </div>
+            <div class="library-actions">
+              <div class="inline-form supply-form">
+                <select id="supplyKind">
+                  <option value="water">水贴</option>
+                  <option value="part">补件</option>
+                </select>
+                <input id="supplyName" type="text" placeholder="名称">
+                <button id="addSupply" class="console-action console-action-primary">新增</button>
+              </div>
+            </div>
+            <div id="supplies" class="supply-grid"></div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <datalist id="platformOptions"></datalist>
+  <datalist id="categoryOptions"></datalist>
+
+  <div id="detailModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="detailName">
+    <div class="gallery-panel" tabindex="-1">
+      <button class="close" id="closeModal" type="button" aria-label="关闭藏品详情">×</button>
+      <section class="gallery-stage">
+        <div class="stage-backdrop" id="stageBackdrop"></div>
+        <img id="detailImage" alt="">
+        <div id="emptyStage" class="empty-stage">暂无图片</div>
+        <div id="thumbStrip" class="thumb-strip"></div>
+      </section>
+
+      <aside class="gallery-info">
+        <div class="detail-top">
+          <div class="chips" id="detailChips"></div>
+          <h2 id="detailName"></h2>
+          <dl id="detailMeta"></dl>
+        </div>
+
+        <div class="action-group edit-group detail-section">
+          <div class="section-title">
+            <h3>参数编辑</h3>
+          </div>
+          <div class="detail-edit-grid">
+            <label class="detail-name-field">名称<input id="editName" type="text" placeholder="藏品名称"></label>
+            <label>价格<input id="editPrice" type="text" placeholder="例如 128"></label>
+            <label>购入日期<input id="editDate" type="date"></label>
+            <label>平台<select id="editPlatform"></select></label>
+            <label>类型<select id="editCategory"></select></label>
+          </div>
+          <button id="saveDetail" class="save-detail console-action console-action-primary">保存参数</button>
+        </div>
+
+        <div class="action-group detail-section">
+          <div class="section-title">
+            <h3>图库管理</h3>
+          </div>
+          <div class="gallery-actions">
+            <label class="primary-upload console-action console-action-primary">上传封面<input id="coverUpload" type="file" accept="image/*"></label>
+            <label class="ghost-upload console-action console-action-secondary">上传更多图片<input id="galleryUpload" type="file" accept="image/*" multiple></label>
+          </div>
+        </div>
+
+        <div class="action-group detail-section" id="workflowSection">
+          <div class="section-title">
+            <h3>机库流程</h3>
+          </div>
+          <div class="workflow-actions">
+            <button id="sendKanban" class="console-action console-action-secondary">加入机库</button>
+            <button id="ignoreKanban" class="console-action console-action-secondary">成品</button>
+          </div>
+        </div>
+
+        <div class="action-group note-group detail-section">
+          <div class="section-title">
+            <h3>记录</h3>
+          </div>
+          <label class="notes-label" for="notes">笔记 / 测评 / 避坑</label>
+          <textarea id="notes" placeholder="记录把玩手感、补色方案、缺件、拍照备注..."></textarea>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="createModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="createToyTitle">
+    <div class="create-panel" tabindex="-1">
+      <button class="close" id="closeCreateToy" type="button" aria-label="关闭新增藏品">×</button>
+      <div class="create-head">
+        <h2 id="createToyTitle">录入新玩具</h2>
+      </div>
+      <div class="form-grid">
+        <label>名称<input id="newToyName" type="text" placeholder="完整名称"></label>
+        <label>封面（可选）<input id="newToyCover" type="file" accept="image/*"></label>
+        <label class="date-field">购入日期
+          <input id="newToyDate" type="hidden">
+          <button id="newToyDateButton" class="date-trigger" type="button" aria-haspopup="dialog" aria-expanded="false">
+            <span id="newToyDateText">选择日期</span>
+            <img class="ui-icon" src="/static/icons/ui/caret-down.svg" alt="">
+          </button>
+        </label>
+        <label>价格<input id="newToyPrice" type="text" placeholder="例如 128"></label>
+        <label>平台<select id="newToyPlatform"></select></label>
+        <label class="custom-field hidden" id="newToyPlatformCustomWrap">新增平台<input id="newToyPlatformCustom" type="text" placeholder="输入新平台"></label>
+        <label>分类<select id="newToyCategory"></select></label>
+        <label class="custom-field hidden" id="newToyCategoryCustomWrap">新增分类<input id="newToyCategoryCustom" type="text" placeholder="输入新分类"></label>
+        <label class="full">备注<textarea id="newToyNotes" placeholder="可选"></textarea></label>
+      </div>
+      <div class="create-actions">
+        <button id="cancelCreateToy" class="console-action console-action-secondary">取消</button>
+        <button id="saveCreateToy" class="console-action console-action-primary">保存并入库</button>
+      </div>
+      <div id="newToyCalendar" class="date-popover" popover role="dialog" aria-label="选择购买日期">
+        <div class="date-popover-head">
+          <button id="calendarPreviousMonth" type="button" aria-label="上一个月">‹</button>
+          <div class="date-popover-period">
+            <select id="calendarYear" data-native-select aria-label="年份"></select>
+            <select id="calendarMonth" data-native-select aria-label="月份"></select>
+          </div>
+          <button id="calendarNextMonth" type="button" aria-label="下一个月">›</button>
+        </div>
+        <div class="date-weekdays" aria-hidden="true"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+        <div id="calendarDays" class="date-days" role="grid" aria-label="日期"></div>
+        <div class="date-popover-actions">
+          <button id="calendarToday" type="button">今天</button>
+          <button id="calendarClear" type="button">清除</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="logModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="logModalTitle">
+    <div class="log-panel" tabindex="-1">
+      <button class="close" id="closeLogModal" type="button" aria-label="关闭操作日志">×</button>
+      <div class="log-head">
+        <div>
+          <h2 id="logModalTitle">操作日志</h2>
+          <p>展示柜、机库流程、说明书、水贴和补件的增删改记录。</p>
+        </div>
+        <button class="link-button" id="refreshLogs" type="button">刷新</button>
+      </div>
+      <div id="logList" class="log-list"></div>
+    </div>
+  </div>
+
+  <div id="bindModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="bindModalTitle">
+    <div class="bind-panel" tabindex="-1">
+      <button class="close" id="closeBindModal" type="button" aria-label="关闭绑定藏品">×</button>
+      <div class="bind-head">
+        <div>
+          <h2 id="bindModalTitle">绑定展示柜藏品</h2>
+          <p id="bindSourceName"></p>
+        </div>
+      </div>
+      <div class="bind-search">
+        <img class="ui-icon search-icon" src="/static/icons/ui/magnifying-glass.svg" alt="">
+        <input id="bindSearch" type="search" placeholder="搜索展示柜中的玩具">
+      </div>
+      <div id="bindToyList" class="bind-list"></div>
+    </div>
+  </div>
+
+  <div id="commandPalette" class="modal command-palette hidden" role="dialog" aria-modal="true" aria-labelledby="commandPaletteTitle">
+    <div class="command-panel" tabindex="-1">
+      <button class="close" id="closeCommandPalette" type="button" aria-label="关闭快速检索">×</button>
+      <div class="command-head">
+        <div>
+          <span>收藏导航</span>
+          <h2 id="commandPaletteTitle">快速检索</h2>
+        </div>
+        <kbd>Ctrl K</kbd>
+      </div>
+      <label class="command-search" for="commandSearch">
+        <img class="ui-icon" src="/static/icons/ui/magnifying-glass.svg" alt="">
+        <input id="commandSearch" type="search" autocomplete="off" placeholder="搜索藏品、页面或整理任务">
+      </label>
+      <div id="commandResults" class="command-results" role="list" aria-live="polite"></div>
+      <p class="command-hint">方向键选择，Enter 执行，Esc 关闭</p>
+    </div>
+  </div>
+
+  <div class="undo-toast hidden" id="undoToast" role="status" aria-live="assertive">
+    <span id="undoMessage">操作已完成</span>
+    <button type="button" id="undoAction">撤销</button>
+  </div>
+
+  <div id="progressMenu" class="progress-menu hidden" role="menu" aria-label="机库项目操作">
+    <strong id="progressMenuTitle"></strong>
+    <span class="progress-menu-label">移动到</span>
+    <div id="progressMoveOptions" class="progress-move-options"></div>
+    <div class="progress-menu-actions">
+      <button type="button" id="progressBindAction" role="menuitem">绑定展示柜藏品</button>
+      <button type="button" id="progressDeleteAction" class="danger" role="menuitem">从机库移除</button>
+    </div>
+  </div>
+
+  <script src="/static/cosmic-background.js?v=20260713-cosmic-portal-13"></script>
+  <script type="module" src="/static/dist/stellar-scene.js?v=20260713-v1-polish-17"></script>
+  <script src="/static/app.js?v=20260714-category-icons-24"></script>
+</body>
+</html>
