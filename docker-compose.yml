@@ -10,4 +10,8 @@ services:
       TOY_DATA_DIR: /app/data
       TOY_IMAGE_DIR: /app/data/images
       TOY_THUMB_DIR: /app/data/thumbs
+      TOY_BACKUP_DIR: /app/data/backups
+      TOY_TRUSTED_HOSTS: ""
+      TOY_APP_VERSION: V1.1
     restart: unless-stopped
+    stop_grace_period: 20s

@@ -1,0 +1,29 @@
+name: Toy Cabinet CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend-effects/package-lock.json
+      - run: node --check static/app.js
+      - run: node --check static/maintenance.js
+      - run: npm ci
+        working-directory: frontend-effects
+      - run: npm run build
+        working-directory: frontend-effects
+      - run: python ops/check_budgets.py

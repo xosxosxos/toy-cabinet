@@ -6,10 +6,12 @@ const state = {
   supplies: [],
   sales: [],
   statuses: [],
+  curated_lists: [],
   page: 1,
   density: "medium",
   selected: null,
   selectedImage: "",
+  detailImageToken: 0,
   featuredIndex: 0,
   featuredTimer: null,
   featuredKey: "",
@@ -23,6 +25,7 @@ const state = {
   featuredWarmTimer: null,
   featureAssetCache: {},
   featureAssetPromises: {},
+  featuredSource: "all",
   logs: [],
   syncTimer: null,
   wasDragging: false,
@@ -33,12 +36,19 @@ const state = {
   cabinetPreferences: null,
   cabinetPreferencesApplied: false,
   kanbanFocusStatus: "",
+  kanbanOverdueOnly: false,
   cosmicQuality: "high",
   pendingProgressDelete: null,
+  pendingProgressMove: null,
+  kanbanDragSnapshot: null,
   progressMenuId: null,
   kanbanGrabbedId: null,
   kanbanGrabSnapshot: null,
-  modalOpeners: new Map()
+  modalOpeners: new Map(),
+  manualQuery: "",
+  manualSearchTimer: null,
+  curationEditingId: "new",
+  dialogResolve: null
 };
 
 const $ = (id) => document.getElementById(id);
@@ -66,9 +76,12 @@ const platformIcons = [
 ];
 
 async function api(url, options = {}) {
+  const csrf = document.cookie.split("; ").find(item => item.startsWith("toy_csrf="))?.split("=").slice(1).join("=") || "";
+  const headers = options.body instanceof FormData ? {} : { "Content-Type": "application/json" };
+  if (!/^(GET|HEAD|OPTIONS)$/i.test(options.method || "GET") && csrf) headers["X-CSRF-Token"] = decodeURIComponent(csrf);
   const res = await fetch(url, {
-    headers: options.body instanceof FormData ? {} : { "Content-Type": "application/json" },
-    ...options
+    ...options,
+    headers: { ...headers, ...(options.headers || {}) }
   });
   const text = await res.text();
   let data = {};
@@ -88,6 +101,32 @@ async function load({ keepPage = false, quiet = false } = {}) {
   if (!keepPage) state.page = 1;
   renderAll();
   if (!quiet) setSync("已同步");
+}
+
+function mergeToy(updated) {
+  if (!updated?.id) return null;
+  const index = state.toys.findIndex(item => item.id === updated.id);
+  if (index >= 0) state.toys[index] = { ...state.toys[index], ...updated };
+  else state.toys.unshift(updated);
+  if (state.selected?.id === updated.id) state.selected = state.toys.find(item => item.id === updated.id);
+  return state.toys.find(item => item.id === updated.id);
+}
+
+function loadCosmicBackground() {
+  if (document.querySelector("script[data-cosmic-runtime]")) return;
+  const script = document.createElement("script");
+  const runtime = $("cosmicBackdropRoot")?.dataset || {};
+  script.src = runtime.cosmicUrl || "/static/cosmic-background.js";
+  script.dataset.cosmicRuntime = "";
+  script.async = true;
+  document.body.appendChild(script);
+  if (!document.querySelector("script[data-stellar-runtime]")) {
+    const stellar = document.createElement("script");
+    stellar.type = "module";
+    stellar.src = runtime.stellarUrl || "/static/dist/stellar-scene.js";
+    stellar.dataset.stellarRuntime = "";
+    document.body.appendChild(stellar);
+  }
 }
 
 function setSync(text, settle = true) {
@@ -144,10 +183,12 @@ function applySavedCabinetPreferences() {
 
 function detectCosmicQuality() {
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const preferred = localStorage.getItem("toyCabinetCosmicQuality") || "auto";
   const memory = Number(navigator.deviceMemory || 8);
   const cores = Number(navigator.hardwareConcurrency || 8);
   const compact = window.matchMedia?.("(max-width: 760px)").matches;
   if (reduced) return "static";
+  if (["high", "balanced", "eco", "static"].includes(preferred)) return preferred;
   if (memory <= 2 || cores <= 2) return "eco";
   if (compact || memory <= 4 || cores <= 4) return "balanced";
   return "high";
@@ -216,6 +257,26 @@ function closeModal(id) {
   if (opener?.isConnected) requestAnimationFrame(() => opener.focus());
 }
 
+function themedDialog({ title, message = "", fields = [], confirmLabel = "确认", danger = false }) {
+  $("dialogTitle").textContent = title;
+  $("dialogMessage").textContent = message;
+  $("dialogMessage").hidden = !message;
+  $("dialogFields").innerHTML = fields.map((field, index) => `
+    <label>${escapeHtml(field.label)}<input name="field-${index}" value="${escapeHtml(field.value || "")}" placeholder="${escapeHtml(field.placeholder || "")}" ${field.required === false ? "" : "required"}></label>
+  `).join("");
+  $("dialogConfirm").textContent = confirmLabel;
+  $("dialogConfirm").classList.toggle("is-danger", danger);
+  openModal("dialogModal", fields.length ? "#dialogFields input" : "#dialogConfirm");
+  return new Promise(resolve => { state.dialogResolve = resolve; });
+}
+
+function finishThemedDialog(value) {
+  const resolve = state.dialogResolve;
+  state.dialogResolve = null;
+  closeModal("dialogModal");
+  resolve?.(value);
+}
+
 function trapModalFocus(event) {
   if (event.key !== "Tab") return;
   const modal = [...document.querySelectorAll(".modal:not(.hidden)")].pop();
@@ -239,12 +300,25 @@ function renderAll() {
   renderFilters();
   renderDatalists();
   renderDensity();
+  renderFeaturedSources();
   renderDashboard();
   renderCabinet();
   renderKanban();
   renderTools();
   enhanceSelects();
   applyOverviewMode(state.overviewMode, { persist: false });
+}
+
+function renderFeaturedSources() {
+  const select = $("featuredSourceSelect");
+  if (!select) return;
+  const currentExists = state.featuredSource === "all" || state.curated_lists.some(item => item.id === state.featuredSource);
+  if (!currentExists) state.featuredSource = "all";
+  select.innerHTML = `<option value="all">全部藏品 · 随机</option>` + state.curated_lists.map(item =>
+    `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${curationToys(item).filter(toy => toy.cover_image).length} 件</option>`
+  ).join("");
+  select.value = state.featuredSource;
+  refreshCustomSelect(select);
 }
 
 function renderSideMetrics() {
@@ -457,6 +531,9 @@ function renderFeaturedToy() {
   const nextSrc = toy.cover_image
     ? (toy.cover_url || `/media/${encodeURIComponent(toy.cover_image)}`)
     : "";
+  const nextThumb = toy.cover_image
+    ? (toy.cover_thumb_url || `/thumb/${encodeURIComponent(toy.cover_image)}`)
+    : "";
   const previousSrc = activeLayer?.dataset.src || "";
   if (stack) stack.style.display = toy.cover_image ? "" : "none";
   if (!nextSrc) {
@@ -468,7 +545,7 @@ function renderFeaturedToy() {
     const loadToken = ++state.featuredSwapToken;
     activeLayer.classList.remove("is-feature-active", "is-feature-incoming", "is-feature-retiring");
     Promise.all([
-      prepareFeatureAsset(nextSrc),
+      prepareFeatureAsset(nextSrc, nextThumb),
       prepareFeatureImageElement(activeLayer, nextSrc, `${toy.name} 封面`)
     ]).then(([asset]) => {
       if (loadToken !== state.featuredSwapToken || activeLayer.dataset.src !== nextSrc) return;
@@ -480,7 +557,7 @@ function renderFeaturedToy() {
     const swapToken = ++state.featuredSwapToken;
     card.classList.remove("swap-in", "stage-swap", "is-image-swapping", "is-caption-swapping", "is-switching");
     Promise.all([
-      prepareFeatureAsset(nextSrc),
+      prepareFeatureAsset(nextSrc, nextThumb),
       prepareFeatureImageElement(standbyLayer, nextSrc, `${toy.name} 封面`)
     ]).then(([asset]) => {
       if (swapToken !== state.featuredSwapToken) return;
@@ -488,11 +565,11 @@ function renderFeaturedToy() {
       standbyLayer.classList.remove("is-feature-active", "is-feature-incoming", "is-feature-retiring");
       activeLayer.classList.remove("is-feature-incoming", "is-feature-retiring");
       activeLayer.classList.add("is-feature-active");
-      applyFeatureAsset(card, asset);
       requestAnimationFrame(() => {
         if (swapToken !== state.featuredSwapToken) return;
         requestAnimationFrame(() => {
           if (swapToken !== state.featuredSwapToken) return;
+          applyFeatureAsset(card, asset);
           let finished = false;
           const finalizeSwap = () => {
             if (finished) return;
@@ -525,7 +602,7 @@ function renderFeaturedToy() {
     });
   } else {
     Promise.all([
-      prepareFeatureAsset(nextSrc),
+      prepareFeatureAsset(nextSrc, nextThumb),
       prepareFeatureImageElement(activeLayer, nextSrc, `${toy.name} 封面`)
     ]).then(([asset]) => {
       if (activeLayer.dataset.src !== nextSrc) return;
@@ -648,17 +725,20 @@ function applyFeatureAsset(card, asset) {
     card.style.removeProperty("--feature-title-rgb");
     card.style.removeProperty("--feature-accent-rgb");
     card.style.removeProperty("--feature-glow-rgb");
+    card.style.removeProperty("--feature-backdrop");
     card.dataset.mediaShape = "portrait";
     return;
   }
   card.dataset.mediaShape = asset.shape;
+  card.style.setProperty("--feature-backdrop", `url("${String(asset.backdropSrc || asset.src).replace(/"/g, "%22")}")`);
   applyFeatureToneVars(card, asset.tone);
 }
 
-function prepareFeatureAsset(src) {
+function prepareFeatureAsset(src, backdropSrc = src) {
   if (!src) return Promise.resolve(null);
-  if (state.featureAssetCache[src]) return Promise.resolve(state.featureAssetCache[src]);
-  if (state.featureAssetPromises[src]) return state.featureAssetPromises[src];
+  const cacheKey = `${src}|${backdropSrc}`;
+  if (state.featureAssetCache[cacheKey]) return Promise.resolve(state.featureAssetCache[cacheKey]);
+  if (state.featureAssetPromises[cacheKey]) return state.featureAssetPromises[cacheKey];
   const pending = new Promise(resolve => {
     const img = new Image();
     img.decoding = "async";
@@ -678,20 +758,20 @@ function prepareFeatureAsset(src) {
       } catch {
         tone = defaultFeatureTone();
       }
-      const asset = { src, shape, tone };
-      state.featureAssetCache[src] = asset;
+      const asset = { src, backdropSrc, shape, tone };
+      state.featureAssetCache[cacheKey] = asset;
       resolve(asset);
     };
     img.onerror = () => {
-      const asset = { src, shape: "portrait", tone: defaultFeatureTone() };
-      state.featureAssetCache[src] = asset;
+      const asset = { src, backdropSrc, shape: "portrait", tone: defaultFeatureTone() };
+      state.featureAssetCache[cacheKey] = asset;
       resolve(asset);
     };
-    img.src = src;
+    img.src = backdropSrc;
   }).finally(() => {
-    delete state.featureAssetPromises[src];
+    delete state.featureAssetPromises[cacheKey];
   });
-  state.featureAssetPromises[src] = pending;
+  state.featureAssetPromises[cacheKey] = pending;
   return pending;
 }
 
@@ -702,7 +782,10 @@ function warmFeaturedNeighbors(featured, activeIndex) {
     [-1, 1].forEach(offset => {
       const toy = featured[(activeIndex + offset + featured.length) % featured.length];
       if (!toy?.cover_image) return;
-      prepareFeatureAsset(toy.cover_url || `/media/${encodeURIComponent(toy.cover_image)}`);
+      prepareFeatureAsset(
+        toy.cover_url || `/media/${encodeURIComponent(toy.cover_image)}`,
+        toy.cover_thumb_url || `/thumb/${encodeURIComponent(toy.cover_image)}`
+      );
     });
   }, 120);
 }
@@ -854,8 +937,11 @@ function hslToRgb(h, s, l) {
 }
 
 function getFeaturedToys() {
-  const items = state.toys.filter(x => x.cover_image);
-  const key = items.map(x => `${x.id}:${x.cover_image}`).join("|");
+  const curated = state.curated_lists.find(item => item.id === state.featuredSource);
+  const items = curated
+    ? curationToys(curated).filter(toy => toy?.cover_image)
+    : state.toys.filter(x => x.cover_image);
+  const key = `${state.featuredSource}|${curationCategories(curated).join(",")}|${items.map(x => `${x.id}:${x.cover_image}`).join("|")}`;
   if (state.featuredKey !== key) {
     state.featuredKey = key;
     state.featuredOrder = shuffle(items.map(x => x.id));
@@ -886,15 +972,23 @@ async function openLogModal() {
 }
 
 async function loadLogs() {
-  const data = await api("/api/logs?limit=180");
+  const params = new URLSearchParams({ limit: "180" });
+  if ($("logSearch")?.value.trim()) params.set("q", $("logSearch").value.trim());
+  if ($("logAreaFilter")?.value) params.set("area", $("logAreaFilter").value);
+  if ($("logActionFilter")?.value) params.set("action", $("logActionFilter").value);
+  const data = await api(`/api/logs?${params}`);
   state.logs = data.logs || [];
+  const areas = unique(state.logs.map(log => log.area));
+  const actions = unique(state.logs.map(log => log.action));
+  if ($("logAreaFilter").options.length <= 1) $("logAreaFilter").innerHTML = `<option value="">全部区域</option>${areas.map(value => `<option>${escapeHtml(value)}</option>`).join("")}`;
+  if ($("logActionFilter").options.length <= 1) $("logActionFilter").innerHTML = `<option value="">全部操作</option>${actions.map(value => `<option>${escapeHtml(value)}</option>`).join("")}`;
   renderLogs();
 }
 
 function renderLogs() {
   $("logList").innerHTML = state.logs.length
     ? state.logs.map(log => `
-      <article class="log-item">
+      <article class="log-item${log.entity_type === "toy" ? " is-linked" : ""}" ${log.entity_type === "toy" && log.target_exists ? `data-log-toy="${escapeHtml(log.target_id)}" tabindex="0" role="button"` : ""}>
         <div class="log-badge">${escapeHtml(log.area || "记录")}</div>
         <div class="log-body">
           <div>
@@ -902,11 +996,25 @@ function renderLogs() {
             <span>${escapeHtml(log.target || "")}</span>
           </div>
           ${log.detail ? `<p>${escapeHtml(log.detail)}</p>` : ""}
+          ${renderLogDiff(log.before, log.after)}
+          ${log.entity_type === "toy" && !log.target_exists ? `<small class="log-missing">藏品已不存在</small>` : ""}
         </div>
         <time>${formatLogTime(log.created_at)}</time>
       </article>
     `).join("")
     : `<div class="empty-list">暂无操作日志</div>`;
+  $("logList").querySelectorAll("[data-log-toy]").forEach(item => {
+    const open = () => { closeModal("logModal"); openDetail(item.dataset.logToy); };
+    item.addEventListener("click", open);
+    item.addEventListener("keydown", event => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); open(); } });
+  });
+}
+
+function renderLogDiff(before, after) {
+  if (!before && !after) return "";
+  const keys = unique([...Object.keys(before || {}), ...Object.keys(after || {})]).filter(key => !["updated_at", "created_at"].includes(key));
+  const changed = keys.filter(key => JSON.stringify(before?.[key]) !== JSON.stringify(after?.[key])).slice(0, 6);
+  return changed.length ? `<dl class="log-diff">${changed.map(key => `<div><dt>${escapeHtml(key)}</dt><dd><del>${escapeHtml(before?.[key] ?? "—")}</del><span>→</span><ins>${escapeHtml(after?.[key] ?? "—")}</ins></dd></div>`).join("")}</dl>` : "";
 }
 
 function formatLogTime(value) {
@@ -919,6 +1027,141 @@ function formatLogTime(value) {
     hour: "2-digit",
     minute: "2-digit"
   });
+}
+
+function openCurationModal() {
+  if (state.curationEditingId !== "new" && !state.curated_lists.some(item => item.id === state.curationEditingId)) {
+    state.curationEditingId = state.curated_lists[0]?.id || "new";
+  }
+  renderCurationModal();
+  openModal("curationModal", "#curationName");
+}
+
+function curationCategories(curated) {
+  if (!curated) return [];
+  if (Array.isArray(curated.categories) && curated.categories.length) return [...new Set(curated.categories.filter(Boolean))];
+  const legacyIds = new Set(curated.toy_ids || []);
+  return unique(state.toys.filter(toy => legacyIds.has(toy.id)).map(toy => toy.category));
+}
+
+function curationToys(curated) {
+  if (!curated) return [];
+  const categories = new Set(curationCategories(curated));
+  if (categories.size) return state.toys.filter(toy => categories.has(toy.category));
+  const legacyIds = new Set(curated.toy_ids || []);
+  return state.toys.filter(toy => legacyIds.has(toy.id));
+}
+
+function renderCurationModal() {
+  const current = state.curationEditingId === "new" ? null : state.curated_lists.find(item => item.id === state.curationEditingId);
+  const selected = new Set(curationCategories(current));
+  const categoryCounts = countBy(state.toys, toy => toy.category || "未分类");
+  const categories = Object.keys(categoryCounts).filter(name => name && name !== "未分类").sort((a, b) => categoryCounts[b] - categoryCounts[a] || a.localeCompare(b, "zh-Hans-CN"));
+
+  $("curationList").innerHTML = state.curated_lists.length ? state.curated_lists.map(curated => `
+    <button class="curation-nav-item${curated.id === state.curationEditingId ? " active" : ""}${curated.id === state.featuredSource ? " is-featured" : ""}" type="button" data-curation-id="${escapeHtml(curated.id)}">
+      <strong>${escapeHtml(curated.name)}</strong>
+      <small>${curationToys(curated).length} 件 · ${curationCategories(curated).join("、") || "尚未选择类型"}</small>
+      ${curated.id === state.featuredSource ? `<em class="curation-live">正在展映</em>` : ""}
+    </button>
+  `).join("") : `<p class="curation-nav-empty">还没有专题方案</p>`;
+  $("newCuration").classList.toggle("active", state.curationEditingId === "new");
+
+  const selectedCount = state.toys.filter(toy => selected.has(toy.category)).length;
+  $("curationEditor").innerHTML = `
+    <form id="curationEditorForm" data-curation-id="${escapeHtml(current?.id || "new")}">
+      <div class="curation-editor-heading">
+        <div><span>${current ? "编辑专题" : "创建专题"}</span><h3>${escapeHtml(current?.name || "新的展映方案")}</h3></div>
+        ${current ? `<button type="button" class="curation-delete" data-delete-curation>删除方案</button>` : ""}
+      </div>
+      <div class="curation-fields">
+        <label><span>专题名称</span><input id="curationName" type="text" maxlength="80" value="${escapeHtml(current?.name || "")}" placeholder="例如：高达专题"></label>
+        <label><span>可选说明</span><input id="curationDescription" type="text" maxlength="160" value="${escapeHtml(current?.description || "")}" placeholder="这一组藏品的展映主题"></label>
+      </div>
+      <fieldset class="curation-types">
+        <legend>包含玩具类型</legend>
+        <p>选择一个或多个类型，新入库的同类型藏品会自动进入该专题。</p>
+        <div class="curation-type-grid">
+          ${categories.map(category => `
+            <label class="curation-type-option">
+              <input type="checkbox" name="curationCategory" value="${escapeHtml(category)}" ${selected.has(category) ? "checked" : ""}>
+              <span class="curation-type-visual">${categoryPill(category)}<b>${categoryCounts[category]}</b></span>
+            </label>
+          `).join("") || `<div class="empty-list">展示柜还没有可用的玩具类型。</div>`}
+        </div>
+      </fieldset>
+      <div class="curation-summary"><span>预计展映</span><strong id="curationEstimate">${selectedCount}</strong><small>件藏品</small></div>
+      <div class="curation-actions">
+        ${current ? `<button type="button" class="console-action console-action-secondary curation-play" data-play-curation>设为当前展映</button>` : ""}
+        <button type="submit" class="console-action curation-save" ${categories.length ? "" : "disabled"}>${current ? "保存专题" : "创建专题"}</button>
+      </div>
+    </form>`;
+
+  $("curationList").querySelectorAll("[data-curation-id]").forEach(button => button.addEventListener("click", () => {
+    state.curationEditingId = button.dataset.curationId;
+    renderCurationModal();
+  }));
+  const form = $("curationEditorForm");
+  form.addEventListener("change", () => {
+    const categories = new Set([...form.querySelectorAll("[name='curationCategory']:checked")].map(input => input.value));
+    $("curationEstimate").textContent = state.toys.filter(toy => categories.has(toy.category)).length;
+  });
+  form.addEventListener("submit", saveCurationEditor);
+  form.querySelector("[data-delete-curation]")?.addEventListener("click", deleteCurrentCuration);
+  form.querySelector("[data-play-curation]")?.addEventListener("click", () => useCurationAsFeatured(current.id));
+}
+
+async function saveCurationEditor(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const listId = form.dataset.curationId;
+  const name = $("curationName").value.trim();
+  const categories = [...form.querySelectorAll("[name='curationCategory']:checked")].map(input => input.value);
+  if (!name) return $("curationName").focus();
+  if (!categories.length) {
+    form.querySelector(".curation-types")?.focus?.();
+    setSync("请至少选择一种玩具类型");
+    return;
+  }
+  const payload = { name, description: $("curationDescription").value.trim(), categories };
+  const result = listId === "new"
+    ? await api("/api/curated-lists", { method: "POST", body: JSON.stringify(payload) })
+    : await api(`/api/curated-lists/${encodeURIComponent(listId)}`, { method: "PATCH", body: JSON.stringify(payload) });
+  const index = state.curated_lists.findIndex(item => item.id === result.list.id);
+  if (index >= 0) state.curated_lists[index] = result.list;
+  else state.curated_lists.unshift(result.list);
+  state.curationEditingId = result.list.id;
+  renderCurationModal();
+  renderFeaturedSources();
+  renderFeaturedToy();
+  setSync(listId === "new" ? "专题已创建" : "专题已保存");
+}
+
+async function deleteCurrentCuration() {
+  const listId = state.curationEditingId;
+  const current = state.curated_lists.find(item => item.id === listId);
+  if (!current || !await themedDialog({ title: "删除策展方案", message: "只删除专题规则，不会删除任何藏品。", confirmLabel: "删除", danger: true })) return;
+  await api(`/api/curated-lists/${encodeURIComponent(listId)}`, { method: "DELETE" });
+  state.curated_lists = state.curated_lists.filter(item => item.id !== listId);
+  if (state.featuredSource === listId) {
+    state.featuredSource = "all";
+    try { localStorage.setItem("toyCabinetFeaturedSource", "all"); } catch {}
+  }
+  state.curationEditingId = state.curated_lists[0]?.id || "new";
+  renderCurationModal();
+  renderFeaturedSources();
+  renderFeaturedToy();
+}
+
+function useCurationAsFeatured(listId) {
+  state.featuredSource = listId;
+  state.featuredKey = "";
+  try { localStorage.setItem("toyCabinetFeaturedSource", listId); } catch {}
+  renderFeaturedSources();
+  renderFeaturedToy();
+  closeModal("curationModal");
+  activateTab("dashboard");
+  setSync("已切换展映序列");
 }
 
 function startFeaturedCarousel() {
@@ -1321,7 +1564,7 @@ function toyCard(toy, index = null) {
   const layoutClass = toyCardLayout(toy, index);
   return `
     <article class="toy-card interactive ${layoutClass}${toy.cover_image ? "" : " no-cover"}" data-id="${escapeHtml(toy.id)}" role="button" tabindex="0" aria-label="打开藏品：${escapeHtml(toy.name)}">
-      <div class="cover">${image}</div>
+      <div class="cover">${toy.cover_image ? `<span class="cover-backdrop" style="background-image:url('/thumb/${encodeURIComponent(toy.cover_image)}')" aria-hidden="true"></span>` : ""}${image}</div>
       <div class="card-actions" aria-hidden="true">
         <span>${uiIcon("magnifying-glass")}</span>
         <span>${uiIcon("pencil-simple")}</span>
@@ -1378,9 +1621,12 @@ function renderKanban() {
   renderProgressStatusOptions();
   const unbound = state.progress.filter(x => !x.toy_id).length;
   $("kanbanSummary").textContent = `${state.progress.length} 个机库项目${unbound ? `，${unbound} 个待绑定` : "，点击卡片可打开模型详情"}`;
+  $("toggleOverdueProgress").classList.toggle("active", state.kanbanOverdueOnly);
+  $("toggleOverdueProgress").setAttribute("aria-pressed", String(state.kanbanOverdueOnly));
   $("kanbanBoard").innerHTML = state.statuses.map((status, index) => {
     const items = state.progress
       .filter(x => x.status === status && (!kw || x.name.toLowerCase().includes(kw)))
+      .filter(x => !state.kanbanOverdueOnly || progressDwellDays(x) > 30)
       .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
     return `
       <section class="kanban-column status-${index}" data-status="${escapeHtml(status)}">
@@ -1420,12 +1666,18 @@ function progressCard(item) {
       <div class="progress-thumb">${image ? `<img src="${image}" alt="${escapeHtml(item.name)} 封面" loading="lazy" decoding="async">` : `<span></span>`}</div>
       <div class="progress-copy">
         <strong>${escapeHtml(item.name)}</strong>
-        <small>${bound ? `${platformLabel(toy.platform)}${toy.category ? ` · ${toy.category}` : ""}` : "未绑定 · 点击选择展示柜藏品"}</small>
+        <small>${bound ? `${platformLabel(toy.platform)}${toy.category ? ` · ${toy.category}` : ""}` : "未绑定 · 点击选择展示柜藏品"} · 停留 ${progressDwellDays(item)} 天</small>
       </div>
       <div class="progress-actions">
         <button class="progress-more" type="button" aria-haspopup="menu" aria-expanded="${state.progressMenuId === item.id}" aria-label="${escapeHtml(item.name)} 的更多操作">•••</button>
       </div>
     </div>`;
+}
+
+function progressDwellDays(item) {
+  const date = new Date(item.updated_at || item.created_at || "");
+  if (Number.isNaN(date.getTime())) return 0;
+  return Math.max(0, Math.floor((Date.now() - date.getTime()) / 86400000));
 }
 
 function bindKanbanDrag() {
@@ -1448,6 +1700,7 @@ function bindKanbanDrag() {
     });
     card.addEventListener("dragstart", event => {
       state.wasDragging = true;
+      state.kanbanDragSnapshot = state.progress.map(entry => ({ ...entry }));
       card.classList.add("dragging");
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", card.dataset.id);
@@ -1457,7 +1710,23 @@ function bindKanbanDrag() {
       card.classList.remove("dragging", "drag-float");
       document.querySelectorAll(".dropzone.over").forEach(zone => zone.classList.remove("over"));
       syncStateFromDom();
+      const previous = state.kanbanDragSnapshot;
+      state.kanbanDragSnapshot = null;
       saveKanbanOrder();
+      if (previous && JSON.stringify(previous.map(item => [item.id, item.status, item.sort_order])) !== JSON.stringify(state.progress.map(item => [item.id, item.status, item.sort_order]))) {
+        if (state.pendingProgressMove?.timer) clearTimeout(state.pendingProgressMove.timer);
+        state.pendingProgressMove = {
+          kind: "reorder",
+          previous,
+          timer: window.setTimeout(() => {
+            state.pendingProgressMove = null;
+            $("undoToast").classList.add("hidden");
+          }, 6500)
+        };
+        $("undoMessage").textContent = "已调整机库位置";
+        $("undoToast").classList.remove("hidden");
+        setSync("机库位置已保存，可撤销");
+      }
       setTimeout(() => { state.wasDragging = false; }, 180);
     });
   });
@@ -1620,6 +1889,10 @@ function toggleProgressMenu(id, anchor) {
     closeProgressMenu();
     openBindModal(id);
   };
+  $("progressHistoryAction").onclick = () => {
+    closeProgressMenu();
+    openProgressHistory(id);
+  };
   $("progressDeleteAction").onclick = () => {
     closeProgressMenu();
     deleteProgress(id);
@@ -1689,7 +1962,40 @@ async function commitPendingProgressDelete() {
   setSync("机库项已删除");
 }
 
-function undoProgressDelete() {
+async function undoProgressDelete() {
+  if (state.pendingProgressMove) {
+    const pendingMove = state.pendingProgressMove;
+    clearTimeout(pendingMove.timer);
+    state.pendingProgressMove = null;
+    if (pendingMove.kind === "reorder") {
+      state.progress = pendingMove.previous.map(item => ({ ...item }));
+      renderKanban();
+      $("undoToast").classList.add("hidden");
+      try {
+        await api("/api/progress/reorder", {
+          method: "POST",
+          body: JSON.stringify({ columns: collectKanbanColumns() })
+        });
+        setSync("已撤销机库位置调整");
+      } catch (error) {
+        setSync("撤销失败，请刷新后重试");
+      }
+      return;
+    }
+    const item = state.progress.find(entry => entry.id === pendingMove.id);
+    if (item) item.status = pendingMove.previous;
+    renderKanban();
+    $("undoToast").classList.add("hidden");
+    try {
+      await api(`/api/progress/${encodeURIComponent(pendingMove.id)}`, { method: "PATCH", body: JSON.stringify({ status: pendingMove.previous }) });
+      setSync("已撤销机库移动");
+    } catch (error) {
+      if (item) item.status = pendingMove.status;
+      renderKanban();
+      setSync("撤销失败");
+    }
+    return;
+  }
   const pending = state.pendingProgressDelete;
   if (!pending) return;
   clearTimeout(pending.timer);
@@ -1712,12 +2018,24 @@ async function moveProgressFromControl(id, status) {
       method: "PATCH",
       body: JSON.stringify({ status })
     });
-    setSync(`已移动到${status}`);
+    state.pendingProgressMove = { id, previous, status, timer: window.setTimeout(() => { state.pendingProgressMove = null; $("undoToast").classList.add("hidden"); }, 6500) };
+    $("undoMessage").textContent = `已将「${item.name}」移动到${status}`;
+    $("undoToast").classList.remove("hidden");
+    setSync(`已移动到${status}，可撤销`);
   } catch (error) {
     item.status = previous;
     renderKanban();
     setSync(`移动失败：${error.message}`);
   }
+}
+
+async function openProgressHistory(id) {
+  const data = await api(`/api/progress/${encodeURIComponent(id)}/history`);
+  $("progressHistoryTitle").textContent = `${data.item.name} · 状态历史`;
+  $("progressHistoryList").innerHTML = data.history?.length ? data.history.map(item => `
+    <article><time>${formatLogTime(item.changed_at)}</time><p><span>${escapeHtml(item.from_status || "加入机库")}</span><b>→</b><strong>${escapeHtml(item.to_status)}</strong></p></article>
+  `).join("") : `<div class="empty-list">暂无状态变更</div>`;
+  openModal("progressHistoryModal", "#closeProgressHistory");
 }
 
 function findToyForProgress(item) {
@@ -1879,16 +2197,23 @@ function saveKanbanOrder() {
 }
 
 function renderTools() {
-  const drawerNames = unique([
+  const allDrawerNames = unique([
     ...state.manual_drawers.map(x => x.folder),
     ...state.manuals.map(x => x.folder || "未分类")
   ]);
+  const query = normalizeText(state.manualQuery);
+  const matchingManuals = query ? state.manuals.filter(item => normalizeText(`${item.folder} ${item.name}`).includes(query)) : state.manuals;
+  const matchedFolders = new Set(matchingManuals.map(item => item.folder || "未分类"));
+  const drawerNames = query
+    ? allDrawerNames.filter(folder => normalizeText(folder).includes(query) || matchedFolders.has(folder))
+    : allDrawerNames;
   $("manualCount").textContent = `${state.manuals.length} 本`;
+  $("manualSearchSummary").textContent = query ? `找到 ${matchingManuals.length} 本，共 ${state.manuals.length} 本` : `共 ${state.manuals.length} 本`;
   $("supplyCount").textContent = `${state.supplies.filter(x => x.kind === "water" || x.kind === "part").length} 项`;
-  $("manualFolderSelect").innerHTML = drawerNames.map(folder => `<option value="${escapeHtml(folder)}">${escapeHtml(folder)}</option>`).join("") ||
+  $("manualFolderSelect").innerHTML = allDrawerNames.map(folder => `<option value="${escapeHtml(folder)}">${escapeHtml(folder)}</option>`).join("") ||
     `<option value="默认抽屉">默认抽屉</option>`;
 
-  const byFolder = groupBy(state.manuals, x => x.folder || "未分类");
+  const byFolder = groupBy(matchingManuals, x => x.folder || "未分类");
   $("manuals").innerHTML = drawerNames.map(folder => {
     const items = byFolder[folder] || [];
     return `
@@ -1913,7 +2238,8 @@ function renderTools() {
             </span>
           </p>`).join("") : `<p class="muted"><span></span><em>空抽屉</em></p>`}</div>
       </section>`;
-  }).join("") || `<div class="empty-list">暂无说明书记录</div>`;
+  }).join("") || `<div class="empty-list">${query ? `没有找到“${escapeHtml(state.manualQuery)}”相关说明书 <button type="button" id="emptyClearManualSearch">清空搜索</button>` : "暂无说明书记录"}</div>`;
+  $("emptyClearManualSearch")?.addEventListener("click", clearManualSearch);
 
   const water = state.supplies.filter(x => x.kind === "water");
   const parts = state.supplies.filter(x => x.kind === "part");
@@ -1922,6 +2248,13 @@ function renderTools() {
     <section class="supply-card part-box"><header><span>补件盒</span><b>${parts.length}</b></header>${parts.map(x => supplyRow(x)).join("") || `<p class="muted"><em>暂无</em></p>`}</section>
   `;
   bindToolActions();
+}
+
+function clearManualSearch() {
+  state.manualQuery = "";
+  $("manualSearch").value = "";
+  renderTools();
+  $("manualSearch").focus();
 }
 
 function supplyRow(item) {
@@ -1944,24 +2277,11 @@ function bindToolActions() {
   document.querySelectorAll("[data-action='delete-supply']").forEach(btn => btn.addEventListener("click", () => deleteSupply(Number(btn.dataset.id))));
 }
 
-function openDetail(id) {
+function openDetail(id, preferredUrl = "") {
   const toy = state.toys.find(x => x.id === id);
   if (!toy) return;
   state.selected = toy;
-  const images = getToyImages(toy);
-  setDetailImage(images[0]?.url || "");
-
-  $("thumbStrip").innerHTML = images.map((x, index) => `
-    <button type="button" class="gallery-thumb interactive ${index === 0 ? "active" : ""}" data-url="${escapeHtml(x.url)}" aria-label="查看${escapeHtml(toy.name)}的第 ${index + 1} 张图片">
-      <img src="/thumb/${encodeURIComponent(x.filename)}" alt="${escapeHtml(toy.name)}，图片 ${index + 1}" loading="lazy" decoding="async">
-    </button>`).join("");
-  $("thumbStrip").querySelectorAll(".gallery-thumb").forEach(btn => {
-    btn.addEventListener("click", () => {
-      $("thumbStrip").querySelectorAll(".gallery-thumb").forEach(x => x.classList.remove("active"));
-      btn.classList.add("active");
-      setDetailImage(btn.dataset.url);
-    });
-  });
+  renderDetailGallery(toy, preferredUrl);
 
   $("detailChips").innerHTML = [
     toy.platform ? `<span class="platform-tag detail-chip">${platformIcon(toy.platform)}<span>${escapeHtml(toy.platform)}</span></span>` : "",
@@ -1974,7 +2294,7 @@ function openDetail(id) {
     <dt>购入日期</dt><dd>${escapeHtml(toy.purchased_on || "未知")}</dd>
     <dt>价格</dt><dd>¥${escapeHtml(toy.price_text || toy.price || "0")}</dd>
     ${isModel ? `<dt>机库状态</dt><dd>${escapeHtml(progress?.status || (toy.kanban_ignored ? "成品" : "未加入"))}</dd>` : ""}
-    <dt>图库</dt><dd>${images.length} 张</dd>
+    <dt>图库</dt><dd>${getToyImages(toy).length} 张</dd>
   `;
   populatePlainSelect("editPlatform", unique(state.toys.map(x => x.platform)), toy.platform || "");
   populatePlainSelect("editCategory", unique(state.toys.map(x => x.category)), toy.category || "");
@@ -1988,6 +2308,31 @@ function openDetail(id) {
   $("sendKanban").textContent = "加入机库";
   $("ignoreKanban").textContent = "成品";
   openModal("detailModal", "#closeModal");
+  loadDetailChanges(toy.id);
+}
+
+function renderDetailGallery(toy, preferredUrl = "") {
+  const images = getToyImages(toy);
+  const active = images.find(image => image.url === preferredUrl) || images[0];
+  setDetailImage(active?.url || "", active?.thumb_url || "");
+
+  $("thumbStrip").innerHTML = images.map((x, index) => `
+    <button type="button" class="gallery-thumb interactive ${x.url === active?.url ? "active" : ""}" data-url="${escapeHtml(x.url)}" data-thumb-url="${escapeHtml(x.thumb_url || "")}" aria-label="查看${escapeHtml(toy.name)}的第 ${index + 1} 张图片">
+      <img src="/thumb/${encodeURIComponent(x.filename)}" alt="${escapeHtml(toy.name)}，图片 ${index + 1}" loading="lazy" decoding="async">
+    </button>`).join("");
+  $("thumbStrip").querySelectorAll(".gallery-thumb").forEach(btn => {
+    btn.addEventListener("click", () => {
+      $("thumbStrip").querySelectorAll(".gallery-thumb").forEach(x => x.classList.remove("active"));
+      btn.classList.add("active");
+      setDetailImage(btn.dataset.url, btn.dataset.thumbUrl);
+    });
+  });
+  $("galleryManager").innerHTML = images.map((image, index) => `
+    <div class="gallery-manage-row${image.kind === "cover" ? " is-cover" : ""}" data-gallery-id="${image.id || ""}">
+      <img src="${escapeHtml(image.thumb_url || image.url)}" alt=""><span>${image.kind === "cover" ? "当前封面" : `图库 ${index}`}</span>
+      ${image.kind === "gallery" ? `<div><button type="button" data-gallery-move="up" ${index <= 1 ? "disabled" : ""} aria-label="上移">↑</button><button type="button" data-gallery-move="down" ${index === images.length - 1 ? "disabled" : ""} aria-label="下移">↓</button><button type="button" data-gallery-delete aria-label="删除">×</button></div>` : ""}
+    </div>`).join("") || `<p class="muted">上传图片后可在这里排序。</p>`;
+  bindGalleryManager(toy);
 }
 
 function updateOpenDetail(toy) {
@@ -2016,18 +2361,78 @@ function updateOpenDetail(toy) {
 
 function getToyImages(toy) {
   return [
-    ...(toy.cover_image ? [{ filename: toy.cover_image, url: `/media/${encodeURIComponent(toy.cover_image)}` }] : []),
-    ...(toy.gallery || []).map(x => ({ filename: x.filename, url: x.url || `/media/${encodeURIComponent(x.filename)}` }))
+    ...(toy.cover_image ? [{ kind: "cover", filename: toy.cover_image, url: toy.cover_url || `/media/${encodeURIComponent(toy.cover_image)}`, thumb_url: toy.cover_thumb_url || `/thumb/${encodeURIComponent(toy.cover_image)}` }] : []),
+    ...(toy.gallery || []).map(x => ({ kind: "gallery", id: x.id, filename: x.filename, url: x.url || `/media/${encodeURIComponent(x.filename)}`, thumb_url: x.thumb_url || `/thumb/${encodeURIComponent(x.filename)}` }))
   ];
 }
 
-function setDetailImage(url) {
+async function setDetailImage(url, thumbUrl = "") {
+  const token = ++state.detailImageToken;
   state.selectedImage = url;
+  if (thumbUrl) $("stageBackdrop").style.backgroundImage = `url("${thumbUrl}")`;
+  if (url) {
+    const next = new Image();
+    next.src = url;
+    try { await next.decode?.(); } catch {}
+    if (token !== state.detailImageToken) return;
+  }
   $("detailImage").src = url;
   $("detailImage").alt = url && state.selected ? `${state.selected.name} 大图` : "";
   $("detailImage").style.display = url ? "block" : "none";
   $("emptyStage").style.display = url ? "none" : "grid";
-  $("stageBackdrop").style.backgroundImage = url ? `url("${url}")` : "none";
+  $("stageBackdrop").style.backgroundImage = url ? `url("${thumbUrl || url}")` : "none";
+}
+
+function bindGalleryManager(toy) {
+  $("galleryManager").querySelectorAll("[data-gallery-move]").forEach(button => {
+    button.addEventListener("click", async () => {
+      const row = button.closest("[data-gallery-id]");
+      const id = Number(row?.dataset.galleryId);
+      const gallery = [...(toy.gallery || [])];
+      const index = gallery.findIndex(image => Number(image.id) === id);
+      const target = index + (button.dataset.galleryMove === "up" ? -1 : 1);
+      if (index < 0 || target < 0 || target >= gallery.length) return;
+      [gallery[index], gallery[target]] = [gallery[target], gallery[index]];
+      setSync("保存图库排序", false);
+      const result = await api(`/api/toys/${encodeURIComponent(toy.id)}/gallery/reorder`, {
+        method: "POST",
+        body: JSON.stringify({ image_ids: gallery.map(image => image.id) })
+      });
+      const updated = mergeToy(result.toy);
+      renderDetailGallery(updated, state.selectedImage);
+      setSync("图库排序已保存");
+    });
+  });
+  $("galleryManager").querySelectorAll("[data-gallery-delete]").forEach(button => {
+    button.addEventListener("click", async () => {
+      const row = button.closest("[data-gallery-id]");
+      const id = Number(row?.dataset.galleryId);
+      const image = (toy.gallery || []).find(item => Number(item.id) === id);
+      if (!image) return;
+      const confirmed = await themedDialog({ title: "删除图库图片", message: "删除后不会自动恢复，是否继续？", confirmLabel: "删除", danger: true });
+      if (!confirmed) return;
+      const result = await api(`/api/toys/${encodeURIComponent(toy.id)}/gallery/${id}`, { method: "DELETE" });
+      const updated = mergeToy(result.toy);
+      const remaining = getToyImages(updated);
+      const preferred = remaining.some(item => item.url === state.selectedImage) ? state.selectedImage : remaining[0]?.url || "";
+      renderDetailGallery(updated, preferred);
+      updateOpenDetail(updated);
+      renderCabinet();
+      setSync("图库图片已删除");
+    });
+  });
+}
+
+async function loadDetailChanges(toyId) {
+  $("detailChanges").innerHTML = `<p class="muted">正在读取…</p>`;
+  try {
+    const data = await api(`/api/toys/${encodeURIComponent(toyId)}/changes?limit=8`);
+    $("detailChanges").innerHTML = data.logs?.length ? data.logs.map(log => `
+      <article><span>${escapeHtml(log.action)}</span><small>${formatLogTime(log.created_at)}</small>${log.detail ? `<p>${escapeHtml(log.detail)}</p>` : ""}</article>
+    `).join("") : `<p class="muted">暂无变更记录</p>`;
+  } catch (error) {
+    $("detailChanges").innerHTML = `<p class="muted">暂时无法读取变更记录</p>`;
+  }
 }
 
 function stepDetailImage(direction) {
@@ -2055,22 +2460,35 @@ async function uploadFiles(input, type) {
   label?.setAttribute("aria-busy", "true");
   setSync("上传图片", false);
   let uploaded = 0;
+  const failed = [];
+  const originalSelected = state.selectedImage;
+  const originalCover = toy.cover_url || (toy.cover_image ? `/media/${encodeURIComponent(toy.cover_image)}` : "");
+  let updatedToy = toy;
   try {
     for (const file of input.files) {
       const form = new FormData();
       form.append("image", file);
       form.append("type", type);
-      await api(`/api/upload/${encodeURIComponent(toy.id)}`, { method: "POST", body: form });
-      uploaded += 1;
+      try {
+        const result = await api(`/api/upload/${encodeURIComponent(toy.id)}`, { method: "POST", body: form });
+        updatedToy = mergeToy(result.toy) || updatedToy;
+        uploaded += 1;
+      } catch (error) {
+        failed.push(`${file.name}：${error.message}`);
+      }
     }
-    await load({ keepPage: true, quiet: true });
-    openDetail(toy.id);
-    setSync("图片已更新");
-  } catch (error) {
     if (uploaded) {
-      await load({ keepPage: true, quiet: true }).catch(() => {});
-      openDetail(toy.id);
+      const preferred = type === "cover" && originalSelected === originalCover
+        ? updatedToy.cover_url
+        : originalSelected;
+      renderDetailGallery(updatedToy, preferred);
+      updateOpenDetail(updatedToy);
+      renderDashboard();
+      renderCabinet();
+      loadDetailChanges(updatedToy.id);
     }
+    setSync(failed.length ? `已上传 ${uploaded} 张；失败 ${failed.length} 张：${failed.join("；")}` : "图片已更新");
+  } catch (error) {
     setSync(`上传失败：${error.message}`);
   } finally {
     input.value = "";
@@ -2085,11 +2503,39 @@ function openCreateModal() {
   $("newToyPrice").value = "";
   $("newToyNotes").value = "";
   $("newToyCover").value = "";
+  $("newToyCoverPreview").innerHTML = `<span>封面预览</span>`;
+  $("newToySimilar").textContent = "";
   populateCreateSelect("newToyPlatform", valuesByUsage("platform"), "选择平台");
   populateCreateSelect("newToyCategory", valuesByUsage("category"), "选择分类");
   toggleCustomFields();
   enhanceSelects();
   openModal("createModal", "#newToyName");
+}
+
+function updateNewToySimilarity() {
+  const query = compactText($("newToyName").value);
+  const matches = query ? state.toys.filter(toy => {
+    const name = compactText(toy.name);
+    return name === query || (query.length >= 3 && (name.includes(query) || query.includes(name)));
+  }).slice(0, 4) : [];
+  $("newToySimilar").innerHTML = matches.length
+    ? `可能相似：${matches.map(toy => `<button type="button" data-similar-toy="${escapeHtml(toy.id)}">${escapeHtml(toy.name)}</button>`).join("、")}`
+    : "";
+  $("newToySimilar").querySelectorAll("[data-similar-toy]").forEach(button => button.addEventListener("click", () => {
+    closeModal("createModal");
+    openDetail(button.dataset.similarToy);
+  }));
+}
+
+function previewNewToyCover(file) {
+  const root = $("newToyCoverPreview");
+  if (!file) {
+    root.innerHTML = `<span>封面预览</span>`;
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  root.innerHTML = `<img src="${url}" alt="待上传封面预览"><span>${escapeHtml(file.name)}</span>`;
+  root.querySelector("img").addEventListener("load", () => URL.revokeObjectURL(url), { once: true });
 }
 
 const newToyCalendarState = {
@@ -2284,15 +2730,17 @@ async function saveNewToy() {
   setSync("录入新玩具", false);
   try {
     const created = await api("/api/toys", { method: "POST", body: JSON.stringify(payload) });
+    let createdToy = mergeToy({ ...created.toy, gallery: [] });
     if (created.toy?.id && $("newToyCover").files.length) {
       const form = new FormData();
       form.append("image", $("newToyCover").files[0]);
       form.append("type", "cover");
-      await api(`/api/upload/${encodeURIComponent(created.toy.id)}`, { method: "POST", body: form });
+      const uploaded = await api(`/api/upload/${encodeURIComponent(created.toy.id)}`, { method: "POST", body: form });
+      createdToy = mergeToy(uploaded.toy) || createdToy;
     }
     closeModal("createModal");
-    await load({ quiet: true });
-    if (created.toy?.id) openDetail(created.toy.id);
+    renderAll();
+    if (createdToy?.id) openDetail(createdToy.id, createdToy.cover_url || "");
     setSync("已入库");
   } catch (error) {
     setSync(`入库失败：${error.message}`);
@@ -2364,8 +2812,16 @@ async function batchUploadCovers(input) {
   setSync(`匹配 ${input.files.length} 张封面`, false);
   try {
     const result = await api("/api/batch-covers", { method: "POST", body: form });
-    await load({ keepPage: true, quiet: true });
-    setSync(`匹配完成：${result.matched} 成功，${result.skipped} 跳过`);
+    (result.matched_items || []).forEach(item => {
+      const toy = state.toys.find(entry => entry.name === item.toy);
+      if (!toy) return;
+      toy.cover_image = item.filename;
+      toy.cover_url = `/media/${encodeURIComponent(item.filename)}`;
+      toy.cover_thumb_url = `/thumb/${encodeURIComponent(item.filename)}`;
+    });
+    renderDashboard();
+    renderCabinet();
+    setSync(`匹配完成：${result.matched} 成功，${result.skipped} 跳过${result.failed ? `，${result.failed} 失败` : ""}`);
   } catch (error) {
     setSync(`批量匹配失败：${error.message}`);
   } finally {
@@ -2408,7 +2864,8 @@ async function addSupply() {
 }
 
 async function renameManualDrawer(folder) {
-  const next = prompt("抽屉名称", folder);
+  const values = await themedDialog({ title: "重命名说明书抽屉", fields: [{ label: "抽屉名称", value: folder }] });
+  const next = values?.[0];
   if (!next || next.trim() === folder) return;
   setSync("更新抽屉", false);
   await api(`/api/manual-drawers/${encodeURIComponent(folder)}`, {
@@ -2421,7 +2878,7 @@ async function renameManualDrawer(folder) {
 }
 
 async function deleteManualDrawer(folder) {
-  if (!confirm(`删除抽屉「${folder}」及其中说明书？`)) return;
+  if (!await themedDialog({ title: "删除说明书抽屉", message: `将删除「${folder}」及其中全部说明书。`, confirmLabel: "删除", danger: true })) return;
   setSync("删除抽屉", false);
   await api(`/api/manual-drawers/${encodeURIComponent(folder)}`, { method: "DELETE" });
   await load({ keepPage: true, quiet: true });
@@ -2432,10 +2889,9 @@ async function deleteManualDrawer(folder) {
 async function editManual(id) {
   const item = state.manuals.find(x => Number(x.id) === id);
   if (!item) return;
-  const name = prompt("说明书名称", item.name);
-  if (!name) return;
-  const folder = prompt("所在抽屉", item.folder || "默认抽屉");
-  if (!folder) return;
+  const values = await themedDialog({ title: "编辑说明书", fields: [{ label: "说明书名称", value: item.name }, { label: "所在抽屉", value: item.folder || "默认抽屉" }] });
+  const [name, folder] = values || [];
+  if (!name || !folder) return;
   setSync("更新说明书", false);
   await api(`/api/manuals/${id}`, {
     method: "PATCH",
@@ -2448,7 +2904,7 @@ async function editManual(id) {
 
 async function deleteManual(id) {
   const item = state.manuals.find(x => Number(x.id) === id);
-  if (!item || !confirm(`删除说明书「${item.name}」？`)) return;
+  if (!item || !await themedDialog({ title: "删除说明书", message: `确认删除「${item.name}」？`, confirmLabel: "删除", danger: true })) return;
   setSync("删除说明书", false);
   await api(`/api/manuals/${id}`, { method: "DELETE" });
   await load({ keepPage: true, quiet: true });
@@ -2459,9 +2915,9 @@ async function deleteManual(id) {
 async function editSupply(id) {
   const item = state.supplies.find(x => Number(x.id) === id);
   if (!item) return;
-  const name = prompt("名称", item.name);
+  const values = await themedDialog({ title: "编辑水贴 / 补件", fields: [{ label: "名称", value: item.name }, { label: "位置（water 或 part）", value: item.kind }] });
+  const [name, kind] = values || [];
   if (!name) return;
-  const kind = prompt("位置：water 表示水贴，part 表示补件", item.kind);
   if (!["water", "part"].includes(kind)) return setSync("位置只能是 water 或 part");
   setSync("更新资料", false);
   await api(`/api/supplies/${id}`, {
@@ -2475,7 +2931,7 @@ async function editSupply(id) {
 
 async function deleteSupply(id) {
   const item = state.supplies.find(x => Number(x.id) === id);
-  if (!item || !confirm(`删除「${item.name}」？`)) return;
+  if (!item || !await themedDialog({ title: "删除资料", message: `确认删除「${item.name}」？`, confirmLabel: "删除", danger: true })) return;
   setSync("删除资料", false);
   await api(`/api/supplies/${id}`, { method: "DELETE" });
   await load({ keepPage: true, quiet: true });
@@ -2694,6 +3150,14 @@ document.querySelectorAll("[data-overview-mode]").forEach(button => {
 $("featuredPrevious").addEventListener("click", () => showFeaturedIndex(state.featuredIndex - 1, true));
 $("featuredNext").addEventListener("click", () => showFeaturedIndex(state.featuredIndex + 1, true));
 $("featuredPlayback").addEventListener("click", toggleFeaturedPlayback);
+$("featuredSourceSelect").addEventListener("change", event => {
+  state.featuredSource = event.target.value || "all";
+  state.featuredKey = "";
+  try { localStorage.setItem("toyCabinetFeaturedSource", state.featuredSource); } catch {}
+  renderFeaturedToy();
+  if (!$("curationModal").classList.contains("hidden")) renderCurationModal();
+  restartFeaturedCarousel();
+});
 $("featuredOpenDetail").addEventListener("click", openFeaturedDetail);
 $("featuredFullscreen").addEventListener("click", toggleFeaturedFullscreen);
 $("undoAction").addEventListener("click", undoProgressDelete);
@@ -2715,6 +3179,7 @@ document.querySelectorAll(".density").forEach(btn => {
   });
 });
 $("progressSearch").addEventListener("input", renderKanban);
+$("toggleOverdueProgress").addEventListener("click", () => { state.kanbanOverdueOnly = !state.kanbanOverdueOnly; renderKanban(); });
 $("kanbanColumnJump").addEventListener("change", event => focusKanbanStatus(event.target.value));
 $("prevPage").addEventListener("click", () => { state.page--; renderCabinet(); });
 $("nextPage").addEventListener("click", () => { state.page++; renderCabinet(); });
@@ -2756,9 +3221,14 @@ $("sendKanban").addEventListener("click", async () => {
       body: JSON.stringify({ kanban_ignored: 0 })
     });
   }
-  await api(`/api/toys/${encodeURIComponent(id)}/send-to-kanban`, { method: "POST", body: "{}" });
-  await load({ keepPage: true, quiet: true });
-  openDetail(id);
+  const result = await api(`/api/toys/${encodeURIComponent(id)}/send-to-kanban`, { method: "POST", body: "{}" });
+  if (!state.progress.some(item => item.id === result.id)) {
+    const timestamp = new Date().toISOString();
+    state.progress.push({ id: result.id, toy_id: id, name: state.selected.name, status: "未拼装", sort_order: state.progress.filter(item => item.status === "未拼装").length, created_at: timestamp, updated_at: timestamp });
+  }
+  state.selected.kanban_ignored = false;
+  renderKanban();
+  updateOpenDetail(state.selected);
   setSync("已加入机库");
 });
 $("ignoreKanban").addEventListener("click", async () => {
@@ -2770,12 +3240,14 @@ $("ignoreKanban").addEventListener("click", async () => {
   if (progress) {
     await api(`/api/progress/${encodeURIComponent(progress.id)}`, { method: "DELETE" });
   }
-  await api(`/api/toys/${encodeURIComponent(id)}`, {
+  const result = await api(`/api/toys/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: JSON.stringify({ kanban_ignored: ignored ? 1 : 0 })
   });
-  await load({ keepPage: true, quiet: true });
-  openDetail(id);
+  if (progress) state.progress = state.progress.filter(item => item.id !== progress.id);
+  mergeToy(result.toy);
+  renderKanban();
+  updateOpenDetail(state.selected);
   setSync(ignored ? "已设为成品" : "已取消成品");
 });
 $("openCreateToy").addEventListener("click", openCreateModal);
@@ -2794,6 +3266,11 @@ $("refreshLogs").addEventListener("click", async () => {
     $("logList").innerHTML = `<div class="empty-list">日志读取失败：${escapeHtml(error.message || "请稍后重试")}</div>`;
   }
 });
+["logAreaFilter", "logActionFilter"].forEach(id => $(id).addEventListener("change", loadLogs));
+$("logSearch").addEventListener("input", () => {
+  window.clearTimeout(window.__logSearchTimer);
+  window.__logSearchTimer = window.setTimeout(loadLogs, 150);
+});
 $("logModal").addEventListener("click", event => {
   if (event.target === $("logModal")) closeModal("logModal");
 });
@@ -2804,6 +3281,8 @@ $("bindModal").addEventListener("click", event => {
 $("bindSearch").addEventListener("input", renderBindToyList);
 $("newToyPlatform").addEventListener("change", toggleCustomFields);
 $("newToyCategory").addEventListener("change", toggleCustomFields);
+$("newToyName").addEventListener("input", updateNewToySimilarity);
+$("newToyCover").addEventListener("change", event => previewNewToyCover(event.target.files[0]));
 $("saveCreateToy").addEventListener("click", saveNewToy);
 $("openCommandPalette").addEventListener("click", openCommandPalette);
 $("closeCommandPalette").addEventListener("click", closeCommandPalette);
@@ -2850,6 +3329,25 @@ $("addManualDrawer").addEventListener("click", addManualDrawer);
 $("addManual").addEventListener("click", addManual);
 $("addSupply").addEventListener("click", addSupply);
 $("addProgress").addEventListener("click", addProgress);
+$("manualSearch").addEventListener("input", event => {
+  window.clearTimeout(state.manualSearchTimer);
+  state.manualSearchTimer = window.setTimeout(() => { state.manualQuery = event.target.value.trim(); renderTools(); }, 150);
+});
+$("manualSearch").addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); clearManualSearch(); } });
+$("clearManualSearch").addEventListener("click", clearManualSearch);
+$("toggleCuration").addEventListener("click", openCurationModal);
+$("closeCuration").addEventListener("click", () => closeModal("curationModal"));
+$("newCuration").addEventListener("click", () => { state.curationEditingId = "new"; renderCurationModal(); $("curationName")?.focus(); });
+$("curationModal").addEventListener("click", event => { if (event.target === $("curationModal")) closeModal("curationModal"); });
+$("closeProgressHistory").addEventListener("click", () => closeModal("progressHistoryModal"));
+$("progressHistoryModal").addEventListener("click", event => { if (event.target === $("progressHistoryModal")) closeModal("progressHistoryModal"); });
+$("dialogCancel").addEventListener("click", () => finishThemedDialog(null));
+$("dialogModal").addEventListener("click", event => { if (event.target === $("dialogModal")) finishThemedDialog(null); });
+$("dialogForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const values = [...$("dialogFields").querySelectorAll("input")].map(input => input.value.trim());
+  finishThemedDialog(values.length ? values : true);
+});
 $("manualDrawerName").addEventListener("keydown", event => { if (event.key === "Enter") addManualDrawer(); });
 $("manualName").addEventListener("keydown", event => { if (event.key === "Enter") addManual(); });
 $("supplyName").addEventListener("keydown", event => { if (event.key === "Enter") addSupply(); });
@@ -2880,7 +3378,8 @@ document.addEventListener("keydown", event => {
     const activeModal = [...document.querySelectorAll(".modal:not(.hidden)")].pop();
     if (activeModal) {
       if (activeModal.id === "bindModal") state.bindTarget = null;
-      closeModal(activeModal.id);
+      if (activeModal.id === "dialogModal") finishThemedDialog(null);
+      else closeModal(activeModal.id);
     }
     closeCustomSelects();
   }
@@ -2903,6 +3402,7 @@ window.addEventListener("unhandledrejection", event => {
 
 setupNewToyDatePicker();
 state.overviewMode = loadOverviewMode();
+try { state.featuredSource = localStorage.getItem("toyCabinetFeaturedSource") || "all"; } catch {}
 state.cabinetPreferences = loadCabinetPreferences();
 applySavedCabinetPreferences();
 applyCosmicQuality();
@@ -2912,6 +3412,8 @@ load().then(() => {
   setupFeaturedStage();
   startFeaturedCarousel();
   $("bootState").classList.add("hidden");
+  const scheduleCosmos = window.requestIdleCallback || (callback => window.setTimeout(callback, 120));
+  scheduleCosmos(loadCosmicBackground, { timeout: 1200 });
 }).catch(err => {
   $("bootState").classList.add("is-error");
   $("bootTitle").textContent = "收藏展厅暂时无法打开";
