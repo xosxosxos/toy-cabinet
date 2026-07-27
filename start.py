@@ -1,40 +1,26 @@
 # -*- coding: utf-8 -*-
 import os
-import subprocess
 import sys
 import time
 import traceback
 
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-REQ_PATH = os.path.join(BASE_DIR, "requirements.txt")
 DATA_DIR = os.environ.get("TOY_DATA_DIR", os.path.join(BASE_DIR, "data"))
 LOG_PATH = os.path.join(DATA_DIR, "startup.log")
 
 
 def log(message):
     os.makedirs(DATA_DIR, exist_ok=True)
+    if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > 2 * 1024 * 1024:
+        previous = LOG_PATH + ".1"
+        if os.path.exists(previous):
+            os.remove(previous)
+        os.replace(LOG_PATH, previous)
     line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}"
     print(line, flush=True)
     with open(LOG_PATH, "a", encoding="utf-8") as f:
         f.write(line + "\n")
-
-
-def ensure_dependencies():
-    cmd = [
-        sys.executable,
-        "-m",
-        "pip",
-        "install",
-        "--no-cache-dir",
-        "-r",
-        REQ_PATH,
-        "-i",
-        "https://pypi.tuna.tsinghua.edu.cn/simple",
-    ]
-    log("Installing dependencies: " + " ".join(cmd))
-    with open(LOG_PATH, "a", encoding="utf-8") as f:
-        subprocess.check_call(cmd, stdout=f, stderr=subprocess.STDOUT)
 
 
 def main():
@@ -46,8 +32,17 @@ def main():
         log(f"TOY_DATA_DIR={os.environ.get('TOY_DATA_DIR', '')}")
         log(f"TOY_LEGACY_JSON={os.environ.get('TOY_LEGACY_JSON', '')}")
 
-        ensure_dependencies()
         os.chdir(BASE_DIR)
+        from cabinet_core import apply_pending_restore
+
+        restore = apply_pending_restore(
+            DATA_DIR,
+            os.environ.get("TOY_DB_PATH", os.path.join(DATA_DIR, "toy_cabinet.sqlite")),
+            os.environ.get("TOY_IMAGE_DIR", os.path.join(DATA_DIR, "images")),
+            os.environ.get("TOY_BACKUP_DIR", os.path.join(DATA_DIR, "backups")),
+        )
+        if restore:
+            log(f"Applied scheduled restore: {restore}")
         from app import app
         from waitress import serve
 
@@ -59,8 +54,7 @@ def main():
         with open(LOG_PATH, "a", encoding="utf-8") as f:
             traceback.print_exc(file=f)
         traceback.print_exc()
-        log("Container will stay alive for 30 minutes so you can read startup.log")
-        time.sleep(1800)
+        raise
 
 
 if __name__ == "__main__":

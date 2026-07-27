@@ -1,5 +1,30 @@
 # Codex 项目交接说明
 
+当前稳定基线为 `V1.1`；应用默认版本标识、容器环境示例、本地代码快照与 Git 标签均应保持一致。
+
+## 五阶段基础设施与维护能力（2026-07-16）
+
+- 运行时禁止自动安装依赖；更新依赖只修改 `requirements.txt` 并在镜像构建阶段安装。`/healthz` 用于存活检查，`/readyz` 用于数据库和持久化目录就绪检查。
+- 数据库结构变更必须追加到 `cabinet_core/migrations.py`，不得只在 `init_db()` 中临时补字段。迁移使用 `PRAGMA user_version` 与 `schema_migrations` 双记录。
+- 修改型 `/api/*` 必须经过 CSRF；前端统一通过 `api()` 自动附加令牌。新增原生 `fetch` 写操作时不得绕过该封装。
+- 系统维护前端位于 `static/maintenance.js` / `static/maintenance.css`，后端能力集中在 `cabinet_core/backup.py`、`cabinet_core/maintenance.py` 与 `app.py` 的维护 API。恢复不是热替换，而是写入标记并在下次启动前执行。
+- 发布必须使用 `python ops/release.py --release D:\Codex_Project\toy-cabinet-release`；脚本会生成 `RELEASE_MANIFEST.json` 并保护运行数据。NAS 可使用 `ops/deploy_nas.sh` 做原子替换和时间戳回滚。
+- 自动验证入口为 `python -m unittest discover -s tests -v`、两个 JavaScript 语法检查和 `python ops/check_budgets.py`。资源预算不得通过删除现有宇宙特效来“达标”，应优化加载、复用和拆分。
+- 当前没有 Tailscale Grants/Serve 限制代码；收藏养护和 QR 便签也未加入。除非用户重新授权，不要自行补上。
+
+## 下一版已实施能力（2026-07-15）
+
+- 总览藏品标题必须保持正常中文系统字形、实色高字重与居中低强度光晕；不要恢复偏移多重阴影、描边或斜切。专题策展的分类类名只属于 `.category-pill`，不得挂到整张 `.curation-type-option`，否则旧分类浅色背景会覆盖深空卡片。表单焦点只作用于真实控件，不得让通用 `label:focus-within` 绘制整块外框。
+- 总览信息条不再放置展映来源控件，桌面端高度固定且藏品名称预留两行；身份区的“本次展映”、藏品名称与类型/平台必须共享分区左侧基线并保持整体垂直居中。“当前展映”统一在专题策展弹窗中切换，内置“全部藏品 · 随机”与已保存专题。专题策展按 `categories_json` 保存玩具类型规则，不再在界面中逐件勾选藏品。旧 `curated_list_items` 仅用于兼容迁移和旧接口，读取时优先使用分类规则。
+- 新增策展、展映来源等操作不得使用纯蓝整块按钮；当前规则是固定的星谱合金色，以石墨灰为主体、低饱和青绿为交互光、少量洋红作材质收尾，不跟随封面取色。机库与资料库的页面外壳保持透明连续，禁止恢复独立纯蓝大卡片。
+- 静态资源 URL 由 `app.py` 的 `asset_url` 根据文件修改时间自动版本化；不要再手工维护单一缓存版本字符串。HTML 使用重新验证，API 禁止缓存，版本化静态文件使用长期不可变缓存。
+- 上传统一经过文件头、MIME、大小、数量和像素尺寸校验。接口返回完整更新后藏品，前端必须局部合并并保持页码、筛选、滚动、详情和当前图库图片，不要恢复上传后全量 `load()`。
+- 总览封面背景使用缩略图，主体使用原图；主体解码、色调与背景准备完成后在同一帧提交。宇宙脚本在基础界面可操作后延迟加载，不得重新绑回 bootstrap 阻塞路径。
+- SQLite 使用 WAL、`busy_timeout` 和结构化 `audit_logs`。新写操作应继续记录 `entity_type`、`target_id`、`before_json` 与 `after_json`，但不要在日志保存图片二进制。
+- 策展方案保存在 `curated_lists.categories_json`，总览按类型实时筛选并随机展映，不复制藏品数据；`curated_list_items` 仅保留旧数据迁移与兼容接口。收藏变更记录和详情最近变更共用审计日志。
+- 机库鼠标拖拽、键盘移动和菜单移动均需保留排序/状态历史与短时撤销。资料库说明书搜索只过滤说明书，不影响水贴和补件。
+- 自动回归脚本位于项目外 `D:\Codex_Project\debug-tools\toy-cabinet-vnext`；release 仍只同步受版本控制的程序、静态资源与文档，禁止覆盖运行时 `data`、数据库、图片、缩略图、日志和缓存。
+
 ## 弹窗表单与全局下拉规则（2026-07-14）
 
 - 所有增强下拉统一由 `body .custom-select-*` 深空规则提供触发器、箭头、选项、选中态和滚动条；不要在录入、详情或筛选区域重新加入白色触发器、白色菜单或蓝青整块选中渐变。

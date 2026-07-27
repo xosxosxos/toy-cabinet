@@ -5,13 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="NAS 私有模型展示柜，管理封面图库、机库流程和说明书资料。">
   <title>模型展示柜 | NAS Collection</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20260713-v1-polish-17">
-  <link rel="stylesheet" href="/static/redesign.css?v=20260711-adaptive-curator-1">
-  <link rel="stylesheet" href="/static/dashboard.css?v=20260713-cosmic-portal-13">
-  <link rel="stylesheet" href="/static/dist/stellar-scene.css?v=20260713-v1-polish-17">
-  <link rel="stylesheet" href="/static/cabinet.css?v=20260711-canonical-fix-1">
-  <link rel="stylesheet" href="/static/kanban.css?v=20260710-exhibit-motion-2">
-  <link rel="stylesheet" href="/static/cosmic.css?v=20260714-modal-controls-27">
+  <link rel="stylesheet" href="{{ asset_url('tokens.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('styles.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('redesign.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('dashboard.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('dist/stellar-scene.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('cabinet.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('kanban.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('cosmic.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('maintenance.css') }}">
 </head>
 <body>
   <a class="skip-link" href="#mainContent">跳到主要内容</a>
@@ -19,7 +21,9 @@
     <div class="cosmic-media-buffer is-active" data-cosmic-buffer="0"></div>
     <div class="cosmic-media-buffer" data-cosmic-buffer="1"></div>
   </div>
-  <div id="cosmicBackdropRoot" class="cosmic-backdrop-root" aria-hidden="true"></div>
+  <div id="cosmicBackdropRoot" class="cosmic-backdrop-root" aria-hidden="true"
+       data-cosmic-url="{{ asset_url('cosmic-background.js') }}"
+       data-stellar-url="{{ asset_url('dist/stellar-scene.js') }}"></div>
   <div class="showroom-light"></div>
   <div class="boot-state" id="bootState" role="status" aria-live="polite">
     <div class="boot-stage" aria-hidden="true"><span></span></div>
@@ -87,7 +91,7 @@
 
             <aside class="exhibit-info" aria-live="polite">
               <div class="showcase-caption">
-                <span>本次展映</span>
+                <span class="showcase-kicker">本次展映</span>
                 <strong id="featuredName">暂无藏品</strong>
                 <small id="featuredMeta"></small>
               </div>
@@ -154,7 +158,10 @@
                 <div>
                   <h3>收藏状态</h3>
                 </div>
-                <button class="link-button" id="openLogBook" type="button"><img class="ui-icon" src="/static/icons/ui/clock-counter-clockwise.svg" alt="">操作日志</button>
+                <div class="panel-actions">
+                  <button class="link-button" id="openSystemMaintenance" type="button"><img class="ui-icon" src="/static/icons/ui/wrench.svg" alt="">系统维护</button>
+                  <button class="link-button" id="openLogBook" type="button"><img class="ui-icon" src="/static/icons/ui/clock-counter-clockwise.svg" alt="">操作日志</button>
+                </div>
               </div>
               <div id="healthList" class="health-list"></div>
             </aside>
@@ -234,6 +241,7 @@
               <button class="density" data-density="small" title="紧凑展示" aria-label="紧凑展示"><img class="ui-icon" src="/static/icons/ui/rows.svg" alt=""></button>
             </div>
             <label class="batch-button console-action console-action-secondary"><img class="ui-icon" src="/static/icons/ui/images.svg" alt="">批量封面<input id="batchCoverUpload" type="file" accept="image/*" multiple></label>
+          <button class="console-action console-action-secondary curation-launch" id="toggleCuration" type="button">专题策展</button>
           <button class="create-button console-action console-action-primary" id="openCreateToy"><img class="ui-icon" src="/static/icons/ui/plus.svg" alt="">录入新玩具</button>
         </div>
         </div>
@@ -288,6 +296,12 @@
               <span id="manualCount" class="panel-count"></span>
             </div>
             <div class="library-actions">
+              <label class="manual-search" for="manualSearch">
+                <img class="ui-icon" src="/static/icons/ui/magnifying-glass.svg" alt="">
+                <input id="manualSearch" type="search" placeholder="搜索说明书或抽屉" autocomplete="off" aria-label="搜索说明书或抽屉">
+                <button id="clearManualSearch" type="button" aria-label="清空说明书搜索">×</button>
+              </label>
+              <p id="manualSearchSummary" class="manual-search-summary" aria-live="polite"></p>
               <div class="inline-form drawer-form">
                 <input id="manualDrawerName" type="text" placeholder="新增说明书抽屉">
                 <button id="addManualDrawer" class="console-action console-action-secondary">新增抽屉</button>
@@ -367,6 +381,7 @@
             <label class="primary-upload console-action console-action-primary">上传封面<input id="coverUpload" type="file" accept="image/*"></label>
             <label class="ghost-upload console-action console-action-secondary">上传更多图片<input id="galleryUpload" type="file" accept="image/*" multiple></label>
           </div>
+          <div id="galleryManager" class="gallery-manager"></div>
         </div>
 
         <div class="action-group detail-section" id="workflowSection">
@@ -385,6 +400,10 @@
           </div>
           <label class="notes-label" for="notes">笔记 / 测评 / 避坑</label>
           <textarea id="notes" placeholder="记录把玩手感、补色方案、缺件、拍照备注..."></textarea>
+        </div>
+        <div class="action-group detail-section">
+          <div class="section-title"><h3>最近变更</h3></div>
+          <div id="detailChanges" class="detail-changes"><p class="muted">正在读取…</p></div>
         </div>
       </aside>
     </div>
@@ -412,6 +431,10 @@
         <label>分类<select id="newToyCategory"></select></label>
         <label class="custom-field hidden" id="newToyCategoryCustomWrap">新增分类<input id="newToyCategoryCustom" type="text" placeholder="输入新分类"></label>
         <label class="full">备注<textarea id="newToyNotes" placeholder="可选"></textarea></label>
+      </div>
+      <div class="create-assist">
+        <div id="newToyCoverPreview" class="new-toy-cover-preview" aria-live="polite"><span>封面预览</span></div>
+        <p id="newToySimilar" class="new-toy-similar" aria-live="polite"></p>
       </div>
       <div class="create-actions">
         <button id="cancelCreateToy" class="console-action console-action-secondary">取消</button>
@@ -445,6 +468,11 @@
           <p>展示柜、机库流程、说明书、水贴和补件的增删改记录。</p>
         </div>
         <button class="link-button" id="refreshLogs" type="button">刷新</button>
+      </div>
+      <div class="log-filters">
+        <input id="logSearch" type="search" placeholder="搜索藏品、操作或说明">
+        <select id="logAreaFilter" data-native-select><option value="">全部区域</option></select>
+        <select id="logActionFilter" data-native-select><option value="">全部操作</option></select>
       </div>
       <div id="logList" class="log-list"></div>
     </div>
@@ -497,12 +525,85 @@
     <div id="progressMoveOptions" class="progress-move-options"></div>
     <div class="progress-menu-actions">
       <button type="button" id="progressBindAction" role="menuitem">绑定展示柜藏品</button>
+      <button type="button" id="progressHistoryAction" role="menuitem">查看状态历史</button>
       <button type="button" id="progressDeleteAction" class="danger" role="menuitem">从机库移除</button>
     </div>
   </div>
 
-  <script src="/static/cosmic-background.js?v=20260713-cosmic-portal-13"></script>
-  <script type="module" src="/static/dist/stellar-scene.js?v=20260713-v1-polish-17"></script>
-  <script src="/static/app.js?v=20260714-category-icons-24"></script>
+  <div id="curationModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="curationTitle">
+    <div class="curation-panel" tabindex="-1">
+      <button class="close" id="closeCuration" type="button" aria-label="关闭专题策展">×</button>
+      <div class="curation-head">
+        <span>专题展映</span>
+        <h2 id="curationTitle">策展方案</h2>
+        <p>按玩具类型建立动态展映序列，新入库的同类型藏品会自动加入。</p>
+        <div class="curation-source">
+          <label for="featuredSourceSelect">当前展映</label>
+          <select id="featuredSourceSelect" aria-label="选择当前展映来源">
+            <option value="all">全部藏品 · 随机</option>
+          </select>
+        </div>
+      </div>
+      <div class="curation-workspace">
+        <aside class="curation-nav" aria-label="已保存的策展方案">
+          <button id="newCuration" class="curation-new" type="button">＋ 新建专题</button>
+          <div id="curationList" class="curation-list"></div>
+        </aside>
+        <section id="curationEditor" class="curation-editor" aria-live="polite"></section>
+      </div>
+    </div>
+  </div>
+
+  <div id="progressHistoryModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="progressHistoryTitle">
+    <div class="history-panel" tabindex="-1">
+      <button class="close" id="closeProgressHistory" type="button" aria-label="关闭状态历史">×</button>
+      <h2 id="progressHistoryTitle">状态历史</h2>
+      <div id="progressHistoryList" class="history-list"></div>
+    </div>
+  </div>
+
+  <div id="maintenanceModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="maintenanceTitle">
+    <div class="maintenance-panel" tabindex="-1">
+      <button class="close" id="closeSystemMaintenance" type="button" aria-label="关闭系统维护">×</button>
+      <header class="maintenance-head">
+        <div><span>长期运行保障</span><h2 id="maintenanceTitle">系统维护中心</h2><p>检查数据、创建可验证备份，并安全导入或导出收藏记录。</p></div>
+        <button id="refreshMaintenance" class="console-action console-action-secondary" type="button">重新检查</button>
+      </header>
+      <div id="maintenanceNotice" class="maintenance-notice" role="status" aria-live="polite"></div>
+      <div class="maintenance-layout">
+        <section class="maintenance-section maintenance-health">
+          <div class="maintenance-section-head"><div><h3>数据健康</h3><p>只报告问题，不自动删除原始数据。</p></div><button id="recycleOrphans" class="console-action console-action-secondary" type="button">回收孤立文件</button></div>
+          <label class="quality-preference"><span>宇宙性能档位</span><select id="cosmicQualityPreference" data-native-select><option value="auto">自动判断</option><option value="high">完整宇宙</option><option value="balanced">均衡宇宙</option><option value="eco">节能宇宙</option><option value="static">静态星海</option></select></label>
+          <div id="maintenanceMetrics" class="maintenance-metrics"></div>
+          <div id="maintenanceIssues" class="maintenance-issues"></div>
+        </section>
+        <section class="maintenance-section maintenance-backups">
+          <div class="maintenance-section-head"><div><h3>备份与恢复</h3><p>恢复计划会在下次容器启动前执行，并自动保留恢复前快照。</p></div><button id="createSystemBackup" class="console-action console-action-primary" type="button">创建备份</button></div>
+          <div id="backupList" class="backup-list"></div>
+        </section>
+        <section class="maintenance-section maintenance-transfer">
+          <div class="maintenance-section-head"><div><h3>导入与导出</h3><p>导入先生成差异预览，同名冲突不会自动覆盖。</p></div><div class="maintenance-export"><a href="/api/maintenance/export/csv" download>导出 CSV</a><a href="/api/maintenance/export/json" download>导出 JSON</a></div></div>
+          <form id="maintenanceImportForm" class="maintenance-import-form">
+            <label><span>选择 CSV 或 JSON</span><input id="maintenanceImportFile" type="file" accept=".csv,.json,application/json,text/csv"></label>
+            <button class="console-action console-action-secondary" type="submit">生成导入预览</button>
+          </form>
+          <div id="importPreview" class="import-preview"></div>
+          <button id="commitMaintenanceImport" class="console-action console-action-primary" type="button" hidden>确认导入</button>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="dialogModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+    <form id="dialogForm" class="dialog-panel" tabindex="-1">
+      <h2 id="dialogTitle"></h2>
+      <p id="dialogMessage"></p>
+      <div id="dialogFields" class="dialog-fields"></div>
+      <div class="dialog-actions"><button id="dialogCancel" type="button" class="console-action console-action-secondary">取消</button><button id="dialogConfirm" type="submit" class="console-action console-action-primary">确认</button></div>
+    </form>
+  </div>
+
+  <script src="{{ asset_url('app.js') }}"></script>
+  <script src="{{ asset_url('maintenance.js') }}"></script>
 </body>
 </html>

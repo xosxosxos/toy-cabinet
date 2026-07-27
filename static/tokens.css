@@ -1,0 +1,36 @@
+:root {
+  --motion-micro: 140ms;
+  --motion-control: 220ms;
+  --motion-panel: 420ms;
+  --ease-out-expo: cubic-bezier(.16, 1, .3, 1);
+  --state-info: #68cbe8;
+  --state-success: #70ddc8;
+  --state-warning: #ffc675;
+  --state-danger: #ff93a6;
+  --focus-ring: 0 0 0 3px rgba(92, 218, 228, .24);
+  --z-base: 0;
+  --z-sticky: 20;
+  --z-navigation: 30;
+  --z-popover: 60;
+  --z-modal-backdrop: 80;
+  --z-dialog: 90;
+  --z-toast: 110;
+  --z-tooltip: 120;
+}
+
+:where(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid rgba(111, 231, 235, .84);
+  outline-offset: 2px;
+}
+
+:where(button, input, select, textarea)[aria-busy="true"] {
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-micro: 0ms;
+    --motion-control: 0ms;
+    --motion-panel: 0ms;
+  }
+}

@@ -1084,13 +1084,19 @@ function CosmosContents({ tone, reduced, compact }) {
       <FluidNebula tone={tone} reduced={reduced} />
       <StarStream tone={tone} reduced={reduced} compact={compact} />
       <FlowTrails tone={tone} reduced={reduced} compact={compact} />
-      <PlanetaryField tone={tone} reduced={reduced} compact={compact} />
-      <AsteroidField reduced={reduced} compact={compact} />
       <CelestialHaloField tone={tone} reduced={reduced} compact={compact} />
       <GravityWellField tone={tone} reduced={reduced} compact={compact} />
-      <DeepSpacePhenomenon reduced={reduced} compact={compact} />
-      <SpaceTraffic reduced={reduced} compact={compact} />
       <CometField tone={tone} reduced={reduced} compact={compact} />
+      <Suspense fallback={null}>
+        <PlanetaryField tone={tone} reduced={reduced} compact={compact} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <AsteroidField reduced={reduced} compact={compact} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <DeepSpacePhenomenon reduced={reduced} compact={compact} />
+        <SpaceTraffic reduced={reduced} compact={compact} />
+      </Suspense>
     </>
   );
 }
@@ -1100,16 +1106,14 @@ export function GlobalCosmos() {
   const reduced = (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false) || quality === "static";
   const compact = (window.matchMedia?.("(max-width: 760px)").matches ?? false) || quality !== "high";
   return (
-    <Suspense fallback={null}>
-      <Canvas
-        dpr={quality === "high" && !compact ? [1, 1.2] : 1}
-        camera={{ position: [0, 0, 7.8], fov: 48, near: .1, far: 42 }}
-        frameloop={active && !reduced ? "always" : "demand"}
-        gl={{ alpha: true, antialias: false, powerPreference: "high-performance" }}
-        onCreated={() => document.body.classList.add("cosmic-ready")}
-      >
-        <CosmosContents tone={tone} reduced={reduced} compact={compact} />
-      </Canvas>
-    </Suspense>
+    <Canvas
+      dpr={quality === "high" && !compact ? [1, 1.2] : 1}
+      camera={{ position: [0, 0, 7.8], fov: 48, near: .1, far: 42 }}
+      frameloop={active && !reduced ? "always" : "demand"}
+      gl={{ alpha: true, antialias: false, powerPreference: "high-performance" }}
+      onCreated={() => document.body.classList.add("cosmic-ready")}
+    >
+      <CosmosContents tone={tone} reduced={reduced} compact={compact} />
+    </Canvas>
   );
 }
