@@ -36,7 +36,6 @@ const state = {
   cabinetPreferences: null,
   cabinetPreferencesApplied: false,
   kanbanFocusStatus: "",
-  kanbanOverdueOnly: false,
   cosmicQuality: "high",
   pendingProgressDelete: null,
   pendingProgressMove: null,
@@ -1621,12 +1620,9 @@ function renderKanban() {
   renderProgressStatusOptions();
   const unbound = state.progress.filter(x => !x.toy_id).length;
   $("kanbanSummary").textContent = `${state.progress.length} 个机库项目${unbound ? `，${unbound} 个待绑定` : "，点击卡片可打开模型详情"}`;
-  $("toggleOverdueProgress").classList.toggle("active", state.kanbanOverdueOnly);
-  $("toggleOverdueProgress").setAttribute("aria-pressed", String(state.kanbanOverdueOnly));
   $("kanbanBoard").innerHTML = state.statuses.map((status, index) => {
     const items = state.progress
       .filter(x => x.status === status && (!kw || x.name.toLowerCase().includes(kw)))
-      .filter(x => !state.kanbanOverdueOnly || progressDwellDays(x) > 30)
       .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
     return `
       <section class="kanban-column status-${index}" data-status="${escapeHtml(status)}">
@@ -1666,18 +1662,12 @@ function progressCard(item) {
       <div class="progress-thumb">${image ? `<img src="${image}" alt="${escapeHtml(item.name)} 封面" loading="lazy" decoding="async">` : `<span></span>`}</div>
       <div class="progress-copy">
         <strong>${escapeHtml(item.name)}</strong>
-        <small>${bound ? `${platformLabel(toy.platform)}${toy.category ? ` · ${toy.category}` : ""}` : "未绑定 · 点击选择展示柜藏品"} · 停留 ${progressDwellDays(item)} 天</small>
+        <small>${bound ? `${platformLabel(toy.platform)}${toy.category ? ` · ${toy.category}` : ""}` : "未绑定 · 点击选择展示柜藏品"}</small>
       </div>
       <div class="progress-actions">
         <button class="progress-more" type="button" aria-haspopup="menu" aria-expanded="${state.progressMenuId === item.id}" aria-label="${escapeHtml(item.name)} 的更多操作">•••</button>
       </div>
     </div>`;
-}
-
-function progressDwellDays(item) {
-  const date = new Date(item.updated_at || item.created_at || "");
-  if (Number.isNaN(date.getTime())) return 0;
-  return Math.max(0, Math.floor((Date.now() - date.getTime()) / 86400000));
 }
 
 function bindKanbanDrag() {
@@ -3179,7 +3169,6 @@ document.querySelectorAll(".density").forEach(btn => {
   });
 });
 $("progressSearch").addEventListener("input", renderKanban);
-$("toggleOverdueProgress").addEventListener("click", () => { state.kanbanOverdueOnly = !state.kanbanOverdueOnly; renderKanban(); });
 $("kanbanColumnJump").addEventListener("change", event => focusKanbanStatus(event.target.value));
 $("prevPage").addEventListener("click", () => { state.page--; renderCabinet(); });
 $("nextPage").addEventListener("click", () => { state.page++; renderCabinet(); });

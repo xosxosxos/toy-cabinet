@@ -24,9 +24,10 @@
   ];
 
   let activeBuffer = 0;
-  let activeSource = 0;
+  let activeSource = Math.floor(Math.random() * sources.length);
   let transitionTimer = 0;
   let generation = 0;
+  let firstTransition = true;
 
   function nextSourceIndex() {
     const candidates = sources.map((_, index) => index).filter(index => index !== activeSource);
@@ -80,7 +81,11 @@
   function scheduleNext() {
     window.clearTimeout(transitionTimer);
     if (reduced || document.hidden) return;
-    transitionTimer = window.setTimeout(transitionToNext, 58000 + Math.random() * 37000);
+    const delay = firstTransition
+      ? 42000 + Math.random() * 18000
+      : 52000 + Math.random() * 28000;
+    firstTransition = false;
+    transitionTimer = window.setTimeout(transitionToNext, delay);
   }
 
   async function transitionToNext() {
@@ -119,7 +124,7 @@
 
   async function initialize() {
     try {
-      const media = await createMedia(sources[0]);
+      const media = await createMedia(sources[activeSource]);
       buffers[0].replaceChildren(media);
       await media.play?.().catch(() => {});
     } finally {
